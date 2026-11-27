@@ -1,5 +1,7 @@
 # Clash of Clanker
 
+> **!!! Update:** This bot works for the new GUI!!!
+
 A Windows desktop bot for Clash of Clans, built with AutoHotkey v2. It automates Main Village farming and Builder Base attacks through Android Debug Bridge (ADB), with a controller GUI and a separate manual click visualizer.
 
 Gameplay taps, swipes, keyevents, and screenshots use ADB, so normal operation does not take over your Windows mouse or keyboard. Initial calibration requires the emulator to be visible on the active desktop.
