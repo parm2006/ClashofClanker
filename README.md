@@ -6,7 +6,7 @@ Free, open-source clash bot for Windows updated for the current Clash of Clans U
 
 - **Main Village** — Collects resources, checks storage thresholds, searches for bases, deploys troops/sieges/heroes/spells, triggers hero abilities, and returns home. Works with any army (spam armies like **Mass Dragons** perform best). See the [Auto-Farm & Upgrades Guide](https://parm2006.github.io/ClashofClanker/guides/auto-farm-upgrades/).
 - **Hero-safe auto-upgrades** — Uses Supercell’s **Recommended Upgrades** list for builders, lab, and walls while **skipping Heroes by default** (toggle **Allow Hero Upgrades** or **No upgrades** in **Settings**).
-- **Frameless Windows controller** — Saves settings automatically to `config.ini`, logs runs, supports auto-stop timers, recovers from reloads/crashes, and compares cleanly as a free [MyBot Alternative](https://parm2006.github.io/ClashofClanker/guides/mybot-alternative/).
+- **Frameless Windows controller** — Saves settings automatically to `config.ini`, logs runs, supports auto-stop timers, includes one-click self-updates in the **Update** tab, recovers from reloads/crashes, and compares cleanly as a free [MyBot Alternative](https://parm2006.github.io/ClashofClanker/guides/mybot-alternative/).
 
 ## Limits
 
@@ -17,7 +17,7 @@ Free, open-source clash bot for Windows updated for the current Clash of Clans U
 ## Quick start (Windows)
 
 1. Install Clash of Clans in the [Google Play Games Developer Emulator Guide](https://parm2006.github.io/ClashofClanker/guides/google-play-games/) or the [BlueStacks 5 Setup Guide](https://parm2006.github.io/ClashofClanker/guides/bluestacks/) ([Habumi](https://github.com/Goribesh/Habumi) fallback for Windows on ARM).
-2. Download and run **[ClashOfClankerSetup.exe](https://github.com/parm2006/ClashofClanker/releases/download/setup/ClashOfClankerSetup.exe)** (~325 KB per-user web installer — [Installer SHA-256](https://github.com/parm2006/ClashofClanker/releases/download/setup/SHA256SUMS.txt)). No Python, Rust, AutoHotkey, or ADB setup required.
+2. Download and run **[ClashOfClankerSetup.exe](https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClankerSetup.exe)** (~343 KB per-user web installer — [Installer SHA-256](https://github.com/parm2006/ClashofClanker/releases/latest/download/SHA256SUMS.txt)). No Python, Rust, AutoHotkey, or ADB setup required. Later updates run directly from the built-in **Update** tab while keeping `config.ini`.
 3. Open Clash of Clans, launch **Clash of Clanker**, match **Target Window Title** in **Control**, pick your emulator in **ADB**, and click **Test Connection**.
 4. Run **[Main Calib](docs/Tutorial.md#calibration)** (30 steps), adjust **Farming** / **Settings**, return to your home village, and press `Ctrl + Shift + F1` (**Start Bot**).
 

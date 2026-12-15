@@ -7,17 +7,17 @@
 - **Windows 10 or Windows 11 (64-bit).**
 - **A supported emulator with ADB enabled:** [Google Play Games Developer Emulator](https://parm2006.github.io/ClashofClanker/guides/google-play-games/) (not the regular Play Games consumer app) or [BlueStacks 5](https://parm2006.github.io/ClashofClanker/guides/bluestacks/), with [Habumi](https://github.com/Goribesh/Habumi) as fallback on Windows on ARM.
 
-Everything needed (`ClashOfClanker.exe`, native Rust `bin/vision_hook.exe`, `bin/adb.exe`, OCR templates, and pinch APKs) is installed automatically by **[ClashOfClankerSetup.exe](https://github.com/parm2006/ClashofClanker/releases/download/setup/ClashOfClankerSetup.exe)** — no AutoHotkey, Python, Rust, or `PATH` changes required.
+Everything needed (`ClashOfClanker.exe`, bundled `ClashOfClankerSetup.exe` updater, native Rust `bin/vision_hook.exe`, `bin/adb.exe`, OCR templates, and pinch APKs) is installed automatically by **[ClashOfClankerSetup.exe](https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClankerSetup.exe)** — no AutoHotkey, Python, Rust, or `PATH` changes required.
 
 ## Quick start
 
 1. Install Clash of Clans in a supported emulator and enable ADB (see below).
-2. Download and run **[ClashOfClankerSetup.exe](https://github.com/parm2006/ClashofClanker/releases/download/setup/ClashOfClankerSetup.exe)** (~325 KB; installs to `%LocalAppData%\ClashOfClanker` with shortcuts and no admin prompt).
+2. Download and run **[ClashOfClankerSetup.exe](https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClankerSetup.exe)** (~343 KB; installs to `%LocalAppData%\ClashOfClanker` with shortcuts and no admin prompt — verify via [SHA256SUMS.txt](https://github.com/parm2006/ClashofClanker/releases/latest/download/SHA256SUMS.txt)).
 3. Launch **Clash of Clanker**, match **Target Window Title** in **Control** to your emulator window, select your emulator in **ADB**, and click **Test Connection**.
 4. Open **Calib** and run **[Main Calib](#main-village-30-steps)** (30 steps).
 5. Review **Farming** and **Settings** (see [Auto-Farm & Upgrades](https://parm2006.github.io/ClashofClanker/guides/auto-farm-upgrades/)), return to your Main Village, and click **Start Bot** (`Ctrl + Shift + F1`).
 
-Settings save automatically to `config.ini`. Re-running `ClashOfClankerSetup.exe` updates to the newest release while keeping `config.ini` intact.
+Settings save automatically to `config.ini`. Future updates can be installed from the built-in **Update** tab (or by re-running `ClashOfClankerSetup.exe`) while keeping `config.ini` intact.
 
 ## Controller GUI
 
@@ -30,6 +30,7 @@ Drag the top header to move the window, use the top-right orbs to toggle Always-
 | **Farming** | Auto Loot Search, minimum Gold/Elixir limits (`500000` default), Auto Wall Upgrade, and calibrated collector count. |
 | **Settings** | **No upgrades**, **Allow Hero Upgrades** (off by default to keep Heroes awake), Battle Load Delay, BB clicks per slot, position variance, and troop 1–3 click counts. |
 | **ADB** | Emulator provider (Play Games Dev, BlueStacks, or Habumi), target serial, Test Connection, and connection status. |
+| **Update** | Check GitHub Releases for new versions, **Update Now**, or **Force Update** (downloads, SHA-256 verifies, stops Clash of Clanker, updates files while keeping `config.ini`, and relaunches). |
 
 ### Emulator targets and setup
 
@@ -105,7 +106,7 @@ Once calibrated, the bot runs behind other windows or on another virtual desktop
 
 ## Updating and reporting issues
 
-Close Clash of Clanker and re-run **[ClashOfClankerSetup.exe](https://github.com/parm2006/ClashofClanker/releases/download/setup/ClashOfClankerSetup.exe)** to update automatically while preserving `config.ini`. Report bugs on [GitHub Issues](https://github.com/parm2006/ClashofClanker/issues) with your emulator, resolution, and Activity Log lines.
+Open the **Update** tab inside Clash of Clanker and click **Update Now** (or **Force Update**) — the bundled **[ClashOfClankerSetup.exe](https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClankerSetup.exe)** downloads and SHA-256 verifies the latest release, stops the running bot, updates files while preserving `config.ini`, and relaunches automatically. Report bugs on [GitHub Issues](https://github.com/parm2006/ClashofClanker/issues) with your emulator, resolution, and Activity Log lines.
 
 ---
 
@@ -120,7 +121,7 @@ Close Clash of Clanker and re-run **[ClashOfClankerSetup.exe](https://github.com
    Double-click **`ADBcoc_bot.ahk`** to run from source, or **`ADBcoc_bot_click_visualizer.ahk`** (with main bot closed) to inspect/test live taps and OCR regions.
 3. **Build binaries:**
    ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build_release.ps1 -Version "3.0.2" -SkipInstaller
+   powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build_release.ps1 -Version "3.0.3"
    powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build_installer_cpp.ps1 -RunTests -WriteChecksums
    ```
 

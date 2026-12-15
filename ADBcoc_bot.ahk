@@ -1,7 +1,7 @@
 #Requires AutoHotkey v2.0
 ;@Ahk2Exe-SetName Clash of Clanker
 ;@Ahk2Exe-SetDescription Clash of Clanker — Background ADB Clash of Clans Bot
-;@Ahk2Exe-SetVersion 3.0.2.0
+;@Ahk2Exe-SetVersion 3.0.3.0
 ;@Ahk2Exe-SetCompanyName parm2006
 ;@Ahk2Exe-SetCopyright Copyright (C) parm2006 (GNU GPL v3)
 ;@Ahk2Exe-SetOrigFilename ClashOfClanker.exe
@@ -25,6 +25,7 @@ Persistent(true)
 #include "src/settings_autosave.ahk"
 #include "src/upgrade_rows.ahk"
 #include "src/themed_gui.ahk"
+#include "src/updater_ui.ahk"
 AcquireADBControllerLock()
 ; Set coordinate modes relative to the active window's client area and match substring titles
 CoordMode "Mouse", "Client"
@@ -32,6 +33,7 @@ SetTitleMatchMode 2
 ; ==============================================================================
 ; CONFIGURATION VARIABLES (GLOBAL DEFAULTS)
 ; ==============================================================================
+global BOT_VERSION := "3.0.3"
 global TargetWindowTitle := "Clash of Clans"
 global ButtonDelta := 5
 global DeployDelta := 15
@@ -1759,6 +1761,9 @@ CreateGUI() {
     ThemedAddCard(MyGui, 5, 16, 522, 432, 72, "EMULATOR PRIORITY")
     ThemedAddTabText(MyGui, 5, 30, 550, 404, 34, "One emulator is controlled at a time. Close the bot before opening the manual click visualizer.", "c" THEMED_CLR_MUTED " Background" THEMED_CLR_CARD, "s9")
 
+    ; --- TAB 6: Update ---
+    AddUpdateTabControls(MyGui, 6)
+
     ; Footer hint strip
     local footerHint := MyGui.Add("Text", "x16 y604 w432 h22 +Center Background" THEMED_CLR_BG " c" THEMED_CLR_MUTED, "Drag header to move  •  Ctrl+Shift+F1 Start  •  Ctrl+Shift+F2 Pause")
     footerHint.SetFont("s8.5", THEMED_FONT_BODY)
@@ -1770,6 +1775,7 @@ CreateGUI() {
     MyGui.Show("w" winW " h" winH)
     ThemedApplyRoundedChrome(MyGui.Hwnd)
     SetTimer(CheckBotAPI, 250)
+    SetTimer(() => UpdaterStartCheck(true), -1500)
 }
 
 CheckBotAPI() {

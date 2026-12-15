@@ -45,29 +45,52 @@ jobs:
         working-directory: src/vision_rs
         run: cargo test --release
 
-      - name: Run contract tests
+      - name: Run contract and AHK updater unit tests
         shell: pwsh
         run: |
           Get-ChildItem tests -File -Filter "*.test.ps1" | ForEach-Object {
             pwsh -NoProfile -File $_.FullName
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
+          $out = & "C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe" /ErrorStdOut tests\updater_ui.test.ahk 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $out
+          if ($code -ne 0) { exit $code }
 
-      - name: Build hardened app package
+      - name: Build hardened app package and bundle frozen setup
         shell: pwsh
         run: |
           $ver = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") } else { "${{ inputs.version }}" }
-          pwsh -NoProfile -File packaging/build_release.ps1 -Version $ver -DownloadAdb -BuildCustomAhkBase -RequireHardenedBase -SkipInstaller
+          pwsh -NoProfile -File packaging/build_release.ps1 -Version $ver -DownloadAdb -AhkBasePath "build\ahk_base\AutoHotkey64.exe" -RequireHardenedBase
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+          $pinExpected = ((Get-Content -LiteralPath "packaging/web/ClashOfClankerSetup.exe.sha256" -TotalCount 1) -split '\s+')[0].ToLowerInvariant()
+          $sumsLines = Get-Content -LiteralPath "dist/SHA256SUMS.txt" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+          $pkgName = "ClashOfClanker-v$ver.pkg"
+          $hashes = @{}
+          foreach ($line in $sumsLines) {
+            if ($line -match '^([0-9a-fA-F]{64})\s+\*?(.+)$') {
+              $hashes[$Matches[2].Trim()] = $Matches[1].ToLowerInvariant()
+            }
+          }
+          if ($hashes["ClashOfClankerSetup.exe"] -ne $pinExpected) {
+            throw "dist/ClashOfClankerSetup.exe checksum does not match packaging/web/ClashOfClankerSetup.exe.sha256"
+          }
+          $actualPkgHash = (Get-FileHash -Algorithm SHA256 -LiteralPath "dist/$pkgName").Hash.ToLowerInvariant()
+          if ($hashes[$pkgName] -ne $actualPkgHash) {
+            throw "dist/$pkgName checksum mismatch against SHA256SUMS.txt"
+          }
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: clash-of-clanker-windows
           path: |
-            dist/ClashOfClanker.pkg
+            dist/ClashOfClankerSetup.exe
+            dist/ClashOfClanker-v*.pkg
             dist/SHA256SUMS.txt
 
-      - name: Publish payload to app-channel and notes-only GitHub Release (keep setup pinned as latest)
+      - name: Publish Latest GitHub Release (pinned ClashOfClankerSetup.exe + versioned payload)
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
@@ -75,51 +98,25 @@ jobs:
         run: |
           $tag = "${{ github.ref_name }}"
           $ver = $tag.TrimStart("v")
-          $pkgPath = (Resolve-Path "dist/ClashOfClanker.pkg").Path
-          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $pkgPath).Hash.ToLowerInvariant()
+          $setupExe = (Resolve-Path "dist/ClashOfClankerSetup.exe").Path
+          $pkgPath = (Resolve-Path "dist/ClashOfClanker-v$ver.pkg").Path
+          $sumsPath = (Resolve-Path "dist/SHA256SUMS.txt").Path
 
-          $chanDir = Join-Path $env:RUNNER_TEMP "app_channel"
-          if (Test-Path $chanDir) { Remove-Item -Recurse -Force $chanDir }
-          New-Item -ItemType Directory -Force -Path $chanDir | Out-Null
+          $notes = @"
+          Download and run [**ClashOfClankerSetup.exe**](https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClankerSetup.exe) (~343 KB) to install or update cleanly while keeping your ``config.ini``. Already installed? Open the **Update** tab inside Clash of Clanker to check for and install updates automatically.
 
-          Push-Location $chanDir
-          try {
-            git init -b app-channel
-            git config user.name "parm2006"
-            git config user.email "parm2006@users.noreply.github.com"
-            Copy-Item -Force $pkgPath (Join-Path $chanDir "ClashOfClanker.pkg")
-            git add ClashOfClanker.pkg
-            if ($LASTEXITCODE -ne 0) { exit 1 }
-            git commit -m "chore(app-channel): bundle Clash of Clanker $ver"
-            if ($LASTEXITCODE -ne 0) { exit 1 }
-            $pkgSha = (git rev-parse HEAD).Trim()
-            $manifest = "version=$ver`nurl=https://raw.githubusercontent.com/${{ github.repository }}/$pkgSha/ClashOfClanker.pkg`nsha256=$hash`n"
-            [System.IO.File]::WriteAllText((Join-Path $chanDir "latest.txt"), $manifest, [System.Text.UTF8Encoding]::new($false))
-            git add latest.txt
-            if ($LASTEXITCODE -ne 0) { exit 1 }
-            git commit -m "chore(app-channel): update latest manifest to $ver"
-            if ($LASTEXITCODE -ne 0) { exit 1 }
-            $remoteUrl = "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
-            git remote add origin $remoteUrl
-            git push --force origin app-channel
-            if ($LASTEXITCODE -ne 0) { exit 1 }
-          } finally {
-            Pop-Location
-          }
-
-          $header = @"
-          Install or update to **$tag** using [**ClashOfClankerSetup.exe**](https://github.com/parm2006/ClashofClanker/releases/download/setup/ClashOfClankerSetup.exe) — it automatically downloads and SHA-256 verifies this release while preserving your ``config.ini``.
-
-          [Homepage](https://parm2006.github.io/ClashofClanker/) · [All Guides](https://parm2006.github.io/ClashofClanker/guides/) · [All Releases](https://github.com/parm2006/ClashofClanker/releases)
+          - [Setup, Hotkeys & Troubleshooting](https://github.com/parm2006/ClashofClanker/blob/main/docs/Tutorial.md)
+          - [Google Play Games Guide](https://parm2006.github.io/ClashofClanker/guides/google-play-games/) · [BlueStacks 5 Guide](https://parm2006.github.io/ClashofClanker/guides/bluestacks/) · [Auto-Farm & Upgrades](https://parm2006.github.io/ClashofClanker/guides/auto-farm-upgrades/)
+          - [Project Homepage](https://parm2006.github.io/ClashofClanker/) · [SHA256SUMS.txt](https://github.com/parm2006/ClashofClanker/releases/download/$tag/SHA256SUMS.txt)
           "@
+
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release edit $tag --title "Clash of Clanker $tag" --notes $header --latest=false
+            gh release upload $tag $setupExe $pkgPath $sumsPath --clobber
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            gh release edit $tag --title "Clash of Clanker $tag" --notes $notes --latest=true
+            if ($LASTEXITCODE -ne 0) { exit 1 }
           } else {
-            gh release create $tag --title "Clash of Clanker $tag" --notes $header --generate-notes --latest=false
+            gh release create $tag $setupExe $pkgPath $sumsPath --title "Clash of Clanker $tag" --notes $notes --generate-notes --latest=true
+            if ($LASTEXITCODE -ne 0) { exit 1 }
           }
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-
-          # Re-affirm setup release stays pinned as Latest
-          gh release edit setup --latest=true
-          if ($LASTEXITCODE -ne 0) { exit 1 }

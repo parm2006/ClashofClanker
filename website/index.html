@@ -48,9 +48,9 @@
           "applicationCategory": "UtilitiesApplication",
           "applicationSubCategory": "Game Automation",
           "operatingSystem": "Windows 10, Windows 11",
-          "softwareVersion": "3.0.2",
+          "softwareVersion": "3.0.3",
           "dateModified": "2026-12-15",
-          "fileSize": "325KB",
+          "fileSize": "343KB",
           "isAccessibleForFree": true,
           "offers": {
             "@type": "Offer",
@@ -68,7 +68,7 @@
           "sameAs": "https://github.com/parm2006/ClashofClanker",
           "codeRepository": "https://github.com/parm2006/ClashofClanker",
           "releaseNotes": "https://github.com/parm2006/ClashofClanker/releases",
-          "downloadUrl": "https://github.com/parm2006/ClashofClanker/releases/download/setup/ClashOfClankerSetup.exe",
+          "downloadUrl": "https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClankerSetup.exe",
           "installUrl": "https://parm2006.github.io/ClashofClanker/#setup",
           "softwareHelp": "https://parm2006.github.io/ClashofClanker/guides/bluestacks/",
           "screenshot": [
@@ -82,7 +82,7 @@
             "Automatic builder, laboratory, and wall upgrades via Recommended Upgrades",
             "Optional hero skip filter so heroes stay available for farming",
             "Supports Google Play Games Developer Emulator, BlueStacks 5, and Habumi",
-            "Self-contained ~325 KB web installer with Rust vision engine and ADB"
+            "Self-contained ~343 KB web installer and built-in Update tab with Rust vision and ADB"
           ]
         },
         {
@@ -91,14 +91,14 @@
           "description": "Install Clash of Clanker, connect an ADB emulator, calibrate the game screen, and start farming.",
           "totalTime": "PT10M",
           "tool": [
-            { "@type": "HowToTool", "name": "ClashOfClankerSetup.exe (~325 KB)" },
+            { "@type": "HowToTool", "name": "ClashOfClankerSetup.exe (~343 KB)" },
             { "@type": "HowToTool", "name": "Google Play Games Developer Emulator, BlueStacks 5, or Habumi" }
           ],
           "step": [
             {
               "@type": "HowToStep",
               "name": "Download and install Clash of Clanker",
-              "text": "Run ClashOfClankerSetup.exe (~325 KB). It installs per-user with no admin prompt and sets up the bot, Rust vision engine, and ADB."
+              "text": "Run ClashOfClankerSetup.exe (~343 KB). It installs per-user with no admin prompt and sets up the bot, Rust vision engine, and ADB."
             },
             {
               "@type": "HowToStep",
@@ -125,7 +125,7 @@
               "name": "Do I need AutoHotkey, Python, Rust, or ADB installed?",
               "acceptedAnswer": {
                 "@type": "Answer",
-                "text": "No. ClashOfClankerSetup.exe (~325 KB) verifies and installs the controller, native Rust vision engine, and adb.exe automatically."
+                "text": "No. ClashOfClankerSetup.exe (~343 KB) verifies and installs the controller, built-in updater, native Rust vision engine, and adb.exe automatically."
               }
             },
             {
@@ -181,7 +181,7 @@
               "name": "What requires recalibration, and how do I keep settings when updating?",
               "acceptedAnswer": {
                 "@type": "Answer",
-                "text": "Recalibrate if you change emulator, resolution, viewport layout, or move collectors. Moving the window on your desktop needs no recalibration. Settings save in config.ini—re-running ClashOfClankerSetup.exe updates the app and keeps it intact."
+                "text": "Recalibrate if you change emulator, resolution, viewport layout, or move collectors. Moving the window on your desktop needs no recalibration. Settings save in config.ini—open the built-in Update tab or re-run ClashOfClankerSetup.exe to update automatically and keep config.ini intact."
               }
             },
             {
@@ -226,7 +226,7 @@
         </h1>
         <p class="intro-detail">Auto-farm and auto-upgrade your Main Village without stealing your mouse or modifying game files. No paywall or key system.</p>
         <div class="hero-actions">
-          <a class="button" href="https://github.com/parm2006/ClashofClanker/releases/download/setup/ClashOfClankerSetup.exe">Download ClashOfClankerSetup.exe <span aria-hidden="true">&#8595;</span></a>
+          <a class="button" href="https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClankerSetup.exe">Download ClashOfClankerSetup.exe <span aria-hidden="true">&#8595;</span></a>
           <a class="button button-secondary" href="#setup">4-step setup <span aria-hidden="true">&#8595;</span></a>
         </div>
         <div class="hero-quick-links" aria-label="Quick guides">
@@ -374,7 +374,7 @@
             </tr>
             <tr>
               <th scope="row">Install &amp; dependencies</th>
-              <td class="col-clanker">~325&nbsp;KB web installer (Rust + ADB bundled)</td>
+              <td class="col-clanker">~343&nbsp;KB web installer (Rust + ADB + built-in updater)</td>
               <td>Manual emulator &amp; runtime setup</td>
               <td>Closed-source binary / DRM</td>
             </tr>
@@ -443,12 +443,12 @@
               <div>
                 <h3>Download and install</h3>
                 <div class="download-actions">
-                  <a class="button step-download" href="https://github.com/parm2006/ClashofClanker/releases/download/setup/ClashOfClankerSetup.exe">Download ClashOfClankerSetup.exe <span aria-hidden="true">&#8595;</span></a>
-                  <a class="alt-download" href="https://github.com/parm2006/ClashofClanker/releases/download/setup/SHA256SUMS.txt">SHA-256 <span aria-hidden="true">&#8599;</span></a>
+                  <a class="button step-download" href="https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClankerSetup.exe">Download ClashOfClankerSetup.exe <span aria-hidden="true">&#8595;</span></a>
+                  <a class="alt-download" href="https://github.com/parm2006/ClashofClanker/releases/latest/download/SHA256SUMS.txt">SHA-256 <span aria-hidden="true">&#8599;</span></a>
                   <a class="alt-download" href="https://github.com/parm2006/ClashofClanker/releases">Release notes <span aria-hidden="true">&#8599;</span></a>
                 </div>
                 <p>Installs per-user with no admin prompt, verifies the SHA-256 checksum, and sets up the bot, Rust vision engine, and ADB tools.</p>
-                <p class="step-note">Updating later? Re-run <code>ClashOfClankerSetup.exe</code>—it updates automatically and keeps your <code>config.ini</code>.</p>
+                <p class="step-note">Updating later? Click <strong>Update Now</strong> in the built-in <strong>Update</strong> tab (or re-run <code>ClashOfClankerSetup.exe</code>)—your <code>config.ini</code> stays intact.</p>
               </div>
             </li>
             <li>
@@ -515,7 +515,7 @@
       <div class="faq-list">
         <details open>
           <summary>Do I need AutoHotkey, Python, Rust, or ADB installed?</summary>
-          <p>No. <code>ClashOfClankerSetup.exe</code> (~325&nbsp;KB) automatically installs the bot, standalone Rust vision engine, and <code>adb.exe</code>. Just enable ADB in your emulator.</p>
+          <p>No. <code>ClashOfClankerSetup.exe</code> (~343&nbsp;KB) automatically installs the bot, built-in updater, standalone Rust vision engine, and <code>adb.exe</code>. Just enable ADB in your emulator.</p>
         </details>
         <details>
           <summary>Is this a free MyBot.run alternative that works on the updated Clash of Clans UI?</summary>
@@ -543,7 +543,7 @@
         </details>
         <details>
           <summary>What requires recalibration, and how do I keep settings when updating?</summary>
-          <p>Recalibrate if you switch emulators, change Android resolution, or move collectors (moving the desktop window needs no recalibration). Re-running <code>ClashOfClankerSetup.exe</code> updates the app and keeps <code>config.ini</code> intact.</p>
+          <p>Recalibrate if you switch emulators, change Android resolution, or move collectors (moving the desktop window needs no recalibration). Use the built-in <strong>Update</strong> tab or re-run <code>ClashOfClankerSetup.exe</code> to update the app and keep <code>config.ini</code> intact.</p>
         </details>
         <details>
           <summary>Does Builder Base work right now?</summary>

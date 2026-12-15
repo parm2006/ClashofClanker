@@ -16,6 +16,7 @@
 #include <shellapi.h>
 
 #include <atomic>
+#include <cstdlib>
 #include <cwctype>
 #include <string>
 #include <thread>
@@ -41,6 +42,19 @@ constexpr int kIdCancelBtn = 1014;
 
 constexpr UINT kMsgProgress = WM_APP + 1;
 constexpr UINT kMsgFinished = WM_APP + 2;
+constexpr UINT kMsgAutoStart = WM_APP + 3;
+
+struct CliOptions {
+    bool uninstall = false;
+    bool checkUpdate = false;
+    bool verifyOnly = false;
+    bool updateMode = false;
+    bool forceUpdate = false;
+    bool relaunch = false;
+    unsigned long targetPid = 0;
+    std::wstring targetDir;
+    std::wstring outFile;
+};
 
 struct ProgressPayload {
     int percent;
@@ -59,6 +73,8 @@ struct AppState {
     HINSTANCE hInstance = nullptr;
     HWND hwnd = nullptr;
     UINT dpi = 96;
+
+    CliOptions cli;
 
     HFONT hFontTitle = nullptr;
     HFONT hFontBody = nullptr;
@@ -108,14 +124,13 @@ std::wstring JoinPath(const std::wstring& a, const std::wstring& b) {
     if (a.empty()) {
         return b;
     }
+    if (b.empty()) {
+        return a;
+    }
     if (a.back() == L'\\' || a.back() == L'/') {
         return a + b;
     }
     return a + L'\\' + b;
-}
-
-bool EqualsIgnoreCase(const std::wstring& a, const std::wstring& b) {
-    return _wcsicmp(a.c_str(), b.c_str()) == 0;
 }
 
 std::wstring GetKnownFolderPathString(REFKNOWNFOLDERID folderId) {
@@ -179,6 +194,19 @@ std::wstring GetSelfExePath() {
     }
 }
 
+std::wstring GetParentDir(const std::wstring& path) {
+    size_t slash = path.find_last_of(L"\\/");
+    if (slash == std::wstring::npos) {
+        return L"";
+    }
+    return TrimPath(path.substr(0, slash));
+}
+
+bool FileExists(const std::wstring& path) {
+    DWORD attr = GetFileAttributesW(path.c_str());
+    return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
 std::wstring GetDefaultInstallDir() {
     std::wstring existing = ReadRegString(HKEY_CURRENT_USER, L"Software\\ClashOfClanker", L"InstallDir");
     if (!existing.empty()) {
@@ -190,6 +218,10 @@ std::wstring GetDefaultInstallDir() {
         L"InstallLocation");
     if (!uninstLoc.empty()) {
         return TrimPath(uninstLoc);
+    }
+    std::wstring selfDir = GetParentDir(GetSelfExePath());
+    if (!selfDir.empty() && FileExists(JoinPath(selfDir, L"ClashOfClanker.exe"))) {
+        return selfDir;
     }
     std::wstring localAppData = GetKnownFolderPathString(FOLDERID_LocalAppData);
     if (!localAppData.empty()) {
@@ -244,7 +276,7 @@ bool CreateShortcutFile(const std::wstring& lnkPath,
 
 bool RegisterInstallationMetadata(const std::wstring& installDir,
                                   const std::wstring& version,
-                                  const std::wstring& uninstallExePath,
+                                  const std::wstring& setupExePath,
                                   std::wstring& outError) {
     HKEY hAppKey = nullptr;
     LONG rc = RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\ClashOfClanker", 0, nullptr,
@@ -266,7 +298,7 @@ bool RegisterInstallationMetadata(const std::wstring& installDir,
     }
 
     std::wstring displayIcon = JoinPath(installDir, L"ClashOfClanker.exe") + L",0";
-    std::wstring uninstCmd = L"\"" + uninstallExePath + L"\" /uninstall";
+    std::wstring uninstCmd = L"\"" + setupExePath + L"\" /uninstall";
     std::wstring cleanVer = version.empty() ? L"latest" : version;
 
     WriteRegString(hUninstKey, L"DisplayName", L"Clash of Clanker");
@@ -314,6 +346,73 @@ bool DeleteDirectoryRecursive(const std::wstring& dirPath) {
     return RemoveDirectoryW(dirPath.c_str()) != FALSE;
 }
 
+void WriteStdoutIfAttached(const std::string& utf8Text) {
+    HANDLE hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (hOut == nullptr || hOut == INVALID_HANDLE_VALUE) {
+        return;
+    }
+    DWORD fileType = GetFileType(hOut);
+    if (fileType == FILE_TYPE_UNKNOWN) {
+        return;
+    }
+    DWORD written = 0;
+    WriteFile(hOut, utf8Text.data(), static_cast<DWORD>(utf8Text.size()), &written, nullptr);
+}
+
+int RunCheckUpdateMode(const CliOptions& cli) {
+    std::wstring version;
+    std::wstring err;
+    bool ok = coc_installer::ResolveLatestStableVersion(version, nullptr, err);
+
+    std::string outPayload;
+    if (ok) {
+        std::string verUtf8;
+        coc_installer::WideToUtf8(version, verUtf8);
+        outPayload = "ok=1\nversion=" + verUtf8 + "\n";
+    } else {
+        std::string errUtf8;
+        coc_installer::WideToUtf8(err, errUtf8);
+        for (char& ch : errUtf8) {
+            if (ch == '\r' || ch == '\n') {
+                ch = ' ';
+            }
+        }
+        outPayload = "ok=0\nerror=" + errUtf8 + "\n";
+    }
+
+    WriteStdoutIfAttached(outPayload);
+
+    if (!cli.outFile.empty()) {
+        std::wstring writeErr;
+        if (!coc_installer::WriteUtf8FileAtomic(cli.outFile, outPayload, writeErr)) {
+            return 1;
+        }
+    }
+    return ok ? 0 : 1;
+}
+
+int RunVerifyOnlyMode() {
+    std::vector<uint8_t> pkgBytes;
+    std::wstring version;
+    std::wstring err;
+    if (!coc_installer::DownloadAndVerifyLatestRelease(pkgBytes, version, nullptr, nullptr, err)) {
+        std::string errUtf8;
+        coc_installer::WideToUtf8(err, errUtf8);
+        WriteStdoutIfAttached("VERIFY_FAIL: " + errUtf8 + "\n");
+        return 1;
+    }
+    if (!coc_installer::ValidatePackageArchive(pkgBytes.data(), pkgBytes.size(), err)) {
+        std::string errUtf8;
+        coc_installer::WideToUtf8(err, errUtf8);
+        WriteStdoutIfAttached("VERIFY_FAIL: " + errUtf8 + "\n");
+        return 1;
+    }
+    std::string verUtf8;
+    coc_installer::WideToUtf8(version, verUtf8);
+    WriteStdoutIfAttached("VERIFY_OK version=" + verUtf8 + " bytes=" + std::to_string(pkgBytes.size()) + "\n");
+    return 0;
+}
+
 int RunUninstallMode() {
     std::wstring installDir = ReadRegString(HKEY_CURRENT_USER, L"Software\\ClashOfClanker", L"InstallDir");
     if (installDir.empty()) {
@@ -324,12 +423,9 @@ int RunUninstallMode() {
     }
     std::wstring selfExe = GetSelfExePath();
     if (installDir.empty() && !selfExe.empty()) {
-        size_t slash = selfExe.find_last_of(L"\\/");
-        if (slash != std::wstring::npos) {
-            std::wstring candidate = selfExe.substr(0, slash);
-            if (GetFileAttributesW(JoinPath(candidate, L"ClashOfClanker.exe").c_str()) != INVALID_FILE_ATTRIBUTES) {
-                installDir = candidate;
-            }
+        std::wstring candidate = GetParentDir(selfExe);
+        if (!candidate.empty() && FileExists(JoinPath(candidate, L"ClashOfClanker.exe"))) {
+            installDir = candidate;
         }
     }
     installDir = TrimPath(installDir);
@@ -348,18 +444,21 @@ int RunUninstallMode() {
         return 0;
     }
 
-    // Try removing main app first so we fail early with a clear message if the bot is still running.
+    std::wstring stopErr;
+    if (!coc_installer::StopRunningAppInDir(installDir, 0, stopErr)) {
+        MessageBoxW(nullptr, stopErr.c_str(), L"Uninstall Clash of Clanker", MB_OK | MB_ICONWARNING);
+        return 1;
+    }
+
     std::wstring mainExe = JoinPath(installDir, L"ClashOfClanker.exe");
-    if (GetFileAttributesW(mainExe.c_str()) != INVALID_FILE_ATTRIBUTES) {
-        if (!DeleteFileW(mainExe.c_str())) {
-            DWORD err = GetLastError();
-            if (err == ERROR_SHARING_VIOLATION || err == ERROR_ACCESS_DENIED) {
-                MessageBoxW(nullptr,
-                            L"ClashOfClanker.exe is currently running. Please close Clash of Clanker and run Uninstall again.",
-                            L"Uninstall Clash of Clanker",
-                            MB_OK | MB_ICONWARNING);
-                return 1;
-            }
+    if (FileExists(mainExe) && !DeleteFileW(mainExe.c_str())) {
+        DWORD err = GetLastError();
+        if (err == ERROR_SHARING_VIOLATION || err == ERROR_ACCESS_DENIED) {
+            MessageBoxW(nullptr,
+                        L"ClashOfClanker.exe is currently running. Please close Clash of Clanker and run Uninstall again.",
+                        L"Uninstall Clash of Clanker",
+                        MB_OK | MB_ICONWARNING);
+            return 1;
         }
     }
 
@@ -378,15 +477,19 @@ int RunUninstallMode() {
     DeleteFileW(JoinPath(installDir, L"ClashOfClankerVisualizer.exe").c_str());
     DeleteFileW(JoinPath(installDir, L"LICENSE").c_str());
 
-    std::wstring uninstallExe = JoinPath(installDir, L"Uninstall.exe");
-    if (!selfExe.empty() && !EqualsIgnoreCase(selfExe, uninstallExe)) {
-        DeleteFileW(uninstallExe.c_str());
+    std::wstring legacyUninstall = JoinPath(installDir, L"Uninstall.exe");
+    if (!coc_installer::IsSamePathIgnoreCase(selfExe, legacyUninstall)) {
+        DeleteFileW(legacyUninstall.c_str());
+    }
+    std::wstring bundledSetup = JoinPath(installDir, L"ClashOfClankerSetup.exe");
+    if (!coc_installer::IsSamePathIgnoreCase(selfExe, bundledSetup)) {
+        DeleteFileW(bundledSetup.c_str());
     }
 
     RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ClashOfClanker");
     RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\ClashOfClanker");
 
-    // Attempt to remove folder; naturally fails harmlessly when config.ini or Uninstall.exe stays behind.
+    // Attempt to remove folder; fails harmlessly when config.ini or running setup binary remains.
     RemoveDirectoryW(installDir.c_str());
 
     std::wstring doneMsg = L"Clash of Clanker has been uninstalled.\n\nIf you had a saved config.ini in \"" +
@@ -403,6 +506,15 @@ void PostProgress(HWND hwnd, int percent, const std::wstring& status) {
 }
 
 void SetControlsEnabled(AppState* state, bool enabled) {
+    if (state->cli.updateMode) {
+        EnableWindow(state->hDirEdit, FALSE);
+        EnableWindow(state->hBrowseBtn, FALSE);
+        EnableWindow(state->hDesktopCheck, FALSE);
+        EnableWindow(state->hStartMenuCheck, FALSE);
+        EnableWindow(state->hLaunchCheck, FALSE);
+        EnableWindow(state->hInstallBtn, enabled ? TRUE : FALSE);
+        return;
+    }
     EnableWindow(state->hDirEdit, enabled ? TRUE : FALSE);
     EnableWindow(state->hBrowseBtn, enabled ? TRUE : FALSE);
     EnableWindow(state->hDesktopCheck, enabled ? TRUE : FALSE);
@@ -441,7 +553,6 @@ void BrowseForInstallDir(AppState* state) {
             if (SUCCEEDED(pItem->GetDisplayName(SIGDN_FILESYSPATH, &path)) && path) {
                 std::wstring chosen(path);
                 CoTaskMemFree(path);
-                // Append \ClashOfClanker if user picked a generic parent folder without it.
                 const std::wstring leaf = L"ClashOfClanker";
                 if (chosen.size() < leaf.size() ||
                     _wcsicmp(chosen.c_str() + chosen.size() - leaf.size(), leaf.c_str()) != 0) {
@@ -467,8 +578,11 @@ void StartInstallWorker(AppState* state) {
         return;
     }
 
-    bool createDesktop = (SendMessageW(state->hDesktopCheck, BM_GETCHECK, 0, 0) == BST_CHECKED);
-    bool createStartMenu = (SendMessageW(state->hStartMenuCheck, BM_GETCHECK, 0, 0) == BST_CHECKED);
+    bool createDesktop = !state->cli.updateMode &&
+                         (SendMessageW(state->hDesktopCheck, BM_GETCHECK, 0, 0) == BST_CHECKED);
+    bool createStartMenu = !state->cli.updateMode &&
+                           (SendMessageW(state->hStartMenuCheck, BM_GETCHECK, 0, 0) == BST_CHECKED);
+    unsigned long targetPid = state->cli.targetPid;
 
     state->cancelled.store(false);
     state->running.store(true);
@@ -482,7 +596,7 @@ void StartInstallWorker(AppState* state) {
     }
 
     HWND hwnd = state->hwnd;
-    state->worker = std::thread([state, hwnd, installDir, createDesktop, createStartMenu]() {
+    state->worker = std::thread([state, hwnd, installDir, createDesktop, createStartMenu, targetPid]() {
         HRESULT comHr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
 
         auto* result = new FinishedPayload{};
@@ -495,30 +609,43 @@ void StartInstallWorker(AppState* state) {
             PostProgress(hwnd, pct, msg);
         };
 
-        std::vector<uint8_t> zipBytes;
+        std::vector<uint8_t> pkgBytes;
         std::wstring version;
         std::wstring err;
+        std::wstring selfExe = GetSelfExePath();
 
+        // Always download and SHA-256 verify BEFORE stopping the running bot process.
         bool ok = coc_installer::DownloadAndVerifyLatestRelease(
-            zipBytes, version, progressCb, &state->cancelled, err);
+            pkgBytes, version, progressCb, &state->cancelled, err);
+
         if (ok) {
-            ok = coc_installer::ExtractPackageToDir(
-                zipBytes.data(), zipBytes.size(), installDir, progressCb, &state->cancelled, err);
-            zipBytes.clear();
-            zipBytes.shrink_to_fit();
+            PostProgress(hwnd, 79, L"Closing running Clash of Clanker processes...");
+            ok = coc_installer::StopRunningAppInDir(installDir, targetPid, err);
         }
 
         if (ok) {
-            PostProgress(hwnd, 99, L"Creating shortcuts and uninstaller entry...");
-            std::wstring selfExe = GetSelfExePath();
-            std::wstring uninstallExe = JoinPath(installDir, L"Uninstall.exe");
-            if (!selfExe.empty() && !EqualsIgnoreCase(selfExe, uninstallExe)) {
-                CopyFileW(selfExe.c_str(), uninstallExe.c_str(), FALSE);
+            ok = coc_installer::ExtractPackageToDir(
+                pkgBytes.data(), pkgBytes.size(), installDir, selfExe, progressCb, &state->cancelled, err);
+            pkgBytes.clear();
+            pkgBytes.shrink_to_fit();
+        }
+
+        if (ok) {
+            PostProgress(hwnd, 98, L"Finalizing installation and shortcuts...");
+            std::wstring bundledSetup = JoinPath(installDir, L"ClashOfClankerSetup.exe");
+            if (!FileExists(bundledSetup) && !selfExe.empty() &&
+                !coc_installer::IsSamePathIgnoreCase(selfExe, bundledSetup)) {
+                CopyFileW(selfExe.c_str(), bundledSetup.c_str(), FALSE);
+            }
+
+            std::wstring legacyUninstall = JoinPath(installDir, L"Uninstall.exe");
+            if (!coc_installer::IsSamePathIgnoreCase(selfExe, legacyUninstall) && FileExists(legacyUninstall)) {
+                DeleteFileW(legacyUninstall.c_str());
             }
 
             std::wstring mainExe = JoinPath(installDir, L"ClashOfClanker.exe");
             std::wstring metaErr;
-            if (!RegisterInstallationMetadata(installDir, version, uninstallExe, metaErr)) {
+            if (!RegisterInstallationMetadata(installDir, version, bundledSetup, metaErr)) {
                 ok = false;
                 err = metaErr;
             }
@@ -544,7 +671,7 @@ void StartInstallWorker(AppState* state) {
                                            mainExe, L"", installDir,
                                            L"Clash of Clanker — Background ADB Bot", linkErr);
                         CreateShortcutFile(JoinPath(menuDir, L"Uninstall Clash of Clanker.lnk"),
-                                           uninstallExe, L"/uninstall", installDir,
+                                           bundledSetup, L"/uninstall", installDir,
                                            L"Uninstall Clash of Clanker", linkErr);
                     }
                 }
@@ -591,8 +718,13 @@ void CreateGuiControls(HWND hwnd, AppState* state) {
     const int contentW = s(496);
     int y = s(18);
 
+    const wchar_t* titleText = state->cli.updateMode ? L"Clash of Clanker Updater" : L"Clash of Clanker Setup";
+    const wchar_t* subtitleText = state->cli.updateMode
+        ? L"Downloads, SHA-256 verifies, stops the running bot, updates, and relaunches."
+        : L"Downloads, SHA-256 verifies, and installs the latest release from GitHub.";
+
     state->hTitle = CreateWindowExW(
-        0, L"STATIC", L"Clash of Clanker Setup",
+        0, L"STATIC", titleText,
         WS_CHILD | WS_VISIBLE | SS_LEFT,
         margin, y, contentW, s(26), hwnd,
         reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdTitle)), state->hInstance, nullptr);
@@ -600,8 +732,7 @@ void CreateGuiControls(HWND hwnd, AppState* state) {
     y += s(30);
 
     state->hSubtitle = CreateWindowExW(
-        0, L"STATIC",
-        L"Downloads, SHA-256 verifies, and installs the latest release from GitHub.",
+        0, L"STATIC", subtitleText,
         WS_CHILD | WS_VISIBLE | SS_LEFT,
         margin, y, contentW, s(20), hwnd,
         reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdSubtitle)), state->hInstance, nullptr);
@@ -626,7 +757,9 @@ void CreateGuiControls(HWND hwnd, AppState* state) {
 
     const int browseW = s(92);
     const int editW = contentW - browseW - s(8);
-    std::wstring defaultDir = GetDefaultInstallDir();
+    std::wstring defaultDir = state->cli.targetDir.empty()
+        ? GetDefaultInstallDir()
+        : TrimPath(state->cli.targetDir);
 
     state->hDirEdit = CreateWindowExW(
         WS_EX_CLIENTEDGE, L"EDIT", defaultDir.c_str(),
@@ -645,7 +778,7 @@ void CreateGuiControls(HWND hwnd, AppState* state) {
 
     state->hPreserveNote = CreateWindowExW(
         0, L"STATIC",
-        L"Updating? Existing config.ini calibration and settings are automatically preserved.",
+        L"Existing config.ini calibration and settings are automatically preserved.",
         WS_CHILD | WS_VISIBLE | SS_LEFT,
         margin, y, contentW, s(18), hwnd,
         reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdPreserveNote)), state->hInstance, nullptr);
@@ -658,7 +791,7 @@ void CreateGuiControls(HWND hwnd, AppState* state) {
         margin, y, s(240), s(20), hwnd,
         reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdDesktopCheck)), state->hInstance, nullptr);
     SendMessageW(state->hDesktopCheck, WM_SETFONT, reinterpret_cast<WPARAM>(state->hFontBody), TRUE);
-    SendMessageW(state->hDesktopCheck, BM_SETCHECK, BST_CHECKED, 0);
+    SendMessageW(state->hDesktopCheck, BM_SETCHECK, state->cli.updateMode ? BST_UNCHECKED : BST_CHECKED, 0);
 
     state->hStartMenuCheck = CreateWindowExW(
         0, L"BUTTON", L"Create Start Menu shortcuts",
@@ -666,7 +799,7 @@ void CreateGuiControls(HWND hwnd, AppState* state) {
         margin + s(248), y, s(240), s(20), hwnd,
         reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdStartMenuCheck)), state->hInstance, nullptr);
     SendMessageW(state->hStartMenuCheck, WM_SETFONT, reinterpret_cast<WPARAM>(state->hFontBody), TRUE);
-    SendMessageW(state->hStartMenuCheck, BM_SETCHECK, BST_CHECKED, 0);
+    SendMessageW(state->hStartMenuCheck, BM_SETCHECK, state->cli.updateMode ? BST_UNCHECKED : BST_CHECKED, 0);
     y += s(24);
 
     state->hLaunchCheck = CreateWindowExW(
@@ -710,6 +843,11 @@ void CreateGuiControls(HWND hwnd, AppState* state) {
         margin + contentW - cancelW - s(8) - installW, y, installW, s(30), hwnd,
         reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdInstallBtn)), state->hInstance, nullptr);
     SendMessageW(state->hInstallBtn, WM_SETFONT, reinterpret_cast<WPARAM>(state->hFontBody), TRUE);
+
+    if (state->cli.updateMode) {
+        SetControlsEnabled(state, false);
+        PostMessageW(hwnd, kMsgAutoStart, 0, 0);
+    }
 }
 
 LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -724,6 +862,12 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
 
         case WM_CREATE:
             CreateGuiControls(hwnd, state);
+            return 0;
+
+        case kMsgAutoStart:
+            if (state && !state->running.load() && !state->installCompleted) {
+                StartInstallWorker(state);
+            }
             return 0;
 
         case WM_CTLCOLORSTATIC: {
@@ -746,7 +890,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                 break;
             }
             int id = LOWORD(wParam);
-            if (id == kIdBrowseBtn && !state->running.load()) {
+            if (id == kIdBrowseBtn && !state->running.load() && !state->cli.updateMode) {
                 BrowseForInstallDir(state);
                 return 0;
             }
@@ -805,7 +949,8 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                 EnableWindow(state->hCancelBtn, TRUE);
                 SetWindowTextW(state->hCancelBtn, L"Close");
 
-                bool launchChecked = (SendMessageW(state->hLaunchCheck, BM_GETCHECK, 0, 0) == BST_CHECKED);
+                bool launchChecked = state->cli.updateMode ? state->cli.relaunch
+                    : (SendMessageW(state->hLaunchCheck, BM_GETCHECK, 0, 0) == BST_CHECKED);
                 if (launchChecked) {
                     std::wstring exePath = JoinPath(payload->installDir, L"ClashOfClanker.exe");
                     ShellExecuteW(hwnd, L"open", exePath.c_str(), nullptr,
@@ -824,13 +969,23 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
             }
 
             SendMessageW(state->hProgress, PBM_SETPOS, 0, 0);
-            SetControlsEnabled(state, true);
+            if (!state->cli.updateMode) {
+                SetControlsEnabled(state, true);
+            } else {
+                EnableWindow(state->hInstallBtn, TRUE);
+            }
             EnableWindow(state->hCancelBtn, TRUE);
             if (payload->cancelled) {
                 SetWindowTextW(state->hStatus, L"Cancelled. Click Install / Update to retry.");
+                if (state->cli.updateMode) {
+                    delete payload;
+                    DestroyWindow(hwnd);
+                    return 0;
+                }
             } else {
-                SetWindowTextW(state->hStatus, L"Installation failed.");
-                MessageBoxW(hwnd, payload->error.c_str(), L"Clash of Clanker Setup",
+                SetWindowTextW(state->hStatus, L"Update / installation failed.");
+                MessageBoxW(hwnd, payload->error.c_str(),
+                            state->cli.updateMode ? L"Clash of Clanker Updater" : L"Clash of Clanker Setup",
                             MB_OK | MB_ICONERROR);
             }
             delete payload;
@@ -868,29 +1023,65 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
-bool HasUninstallFlag() {
+CliOptions ParseCommandLine() {
+    CliOptions cli;
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (!argv) {
-        return false;
+        return cli;
     }
-    bool found = false;
+
     for (int i = 1; i < argc; ++i) {
-        if (_wcsicmp(argv[i], L"/uninstall") == 0 || _wcsicmp(argv[i], L"-uninstall") == 0) {
-            found = true;
-            break;
+        const wchar_t* arg = argv[i];
+        if (_wcsicmp(arg, L"/uninstall") == 0 ||
+            _wcsicmp(arg, L"-uninstall") == 0 ||
+            _wcsicmp(arg, L"--uninstall") == 0) {
+            cli.uninstall = true;
+        } else if (_wcsicmp(arg, L"--check-update") == 0) {
+            cli.checkUpdate = true;
+        } else if (_wcsicmp(arg, L"--verify-only") == 0) {
+            cli.verifyOnly = true;
+        } else if (_wcsicmp(arg, L"--update") == 0) {
+            cli.updateMode = true;
+            cli.relaunch = true;
+        } else if (_wcsicmp(arg, L"--force-update") == 0) {
+            cli.updateMode = true;
+            cli.forceUpdate = true;
+            cli.relaunch = true;
+        } else if (_wcsicmp(arg, L"--relaunch") == 0) {
+            cli.relaunch = true;
+        } else if (_wcsicmp(arg, L"--pid") == 0 && i + 1 < argc) {
+            cli.targetPid = wcstoul(argv[++i], nullptr, 10);
+        } else if (_wcsicmp(arg, L"--dir") == 0 && i + 1 < argc) {
+            cli.targetDir = argv[++i];
+        } else if (_wcsicmp(arg, L"--out") == 0 && i + 1 < argc) {
+            cli.outFile = argv[++i];
         }
     }
+
     LocalFree(argv);
-    return found;
+    return cli;
 }
 
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
+    HeapSetInformation(nullptr, HeapEnableTerminationOnCorruption, nullptr, 0);
+    SetDllDirectoryW(L"");
+
+    CliOptions cli = ParseCommandLine();
+
+    if (cli.checkUpdate) {
+        return RunCheckUpdateMode(cli);
+    }
+
+    if (cli.verifyOnly) {
+        return RunVerifyOnlyMode();
+    }
+
     HRESULT comHr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
 
-    if (HasUninstallFlag()) {
+    if (cli.uninstall) {
         int rc = RunUninstallMode();
         if (SUCCEEDED(comHr)) {
             CoUninitialize();
@@ -905,6 +1096,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
 
     AppState state{};
     state.hInstance = hInstance;
+    state.cli = cli;
 
     const wchar_t kClassName[] = L"ClashOfClankerWebInstallerClass";
     WNDCLASSEXW wc{};
@@ -926,7 +1118,6 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
         return 1;
     }
 
-    // Center window scaled to primary monitor DPI.
     RECT workArea{0, 0, 1280, 720};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &workArea, 0);
     HDC screenDc = GetDC(nullptr);
@@ -941,8 +1132,9 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     int x = workArea.left + ((workArea.right - workArea.left) - winW) / 2;
     int y = workArea.top + ((workArea.bottom - workArea.top) - winH) / 2;
 
+    const wchar_t* winTitle = cli.updateMode ? L"Clash of Clanker Updater" : L"Clash of Clanker Setup";
     HWND hwnd = CreateWindowExW(
-        0, kClassName, L"Clash of Clanker Setup", style,
+        0, kClassName, winTitle, style,
         x, y, winW, winH, nullptr, nullptr, hInstance, &state);
     if (!hwnd) {
         if (SUCCEEDED(comHr)) CoUninitialize();

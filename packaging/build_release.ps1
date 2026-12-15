@@ -2,7 +2,7 @@ param(
     [string]$Version = "dev",
     [switch]$DownloadAdb,
     [switch]$IncludeVisualizer,
-    [switch]$SkipInstaller,
+    [switch]$SkipPinnedSetup,
     [switch]$SkipDefenderScan,
     [string]$AhkBasePath,
     [switch]$BuildCustomAhkBase,
@@ -15,6 +15,8 @@ $DistRoot = Join-Path $RepoRoot "dist"
 $StageDir = Join-Path $DistRoot "ClashOfClanker"
 $BinDir = Join-Path $StageDir "bin"
 $BuildTmp = Join-Path $RepoRoot "build\packaging"
+$PinnedSetupExe = Join-Path $PSScriptRoot "web\ClashOfClankerSetup.exe"
+$PinnedSetupSha = Join-Path $PSScriptRoot "web\ClashOfClankerSetup.exe.sha256"
 
 Write-Host "=== Building Clash of Clanker ($Version) ==="
 
@@ -61,18 +63,23 @@ if (-not $CargoExe) {
     throw "cargo.exe not found. Install the Rust toolchain (rustup.rs) to build bin/vision_hook.exe."
 }
 
-# Clean stage and build dirs
+# Clean stage, temp, and old package outputs
 if (Test-Path $StageDir) { Remove-Item -Recurse -Force $StageDir }
 if (Test-Path $BuildTmp) { Remove-Item -Recurse -Force $BuildTmp }
-New-Item -ItemType Directory -Force -Path $BinDir, $BuildTmp | Out-Null
+New-Item -ItemType Directory -Force -Path $BinDir, $BuildTmp, $DistRoot | Out-Null
+Get-ChildItem -LiteralPath $DistRoot -File -ErrorAction SilentlyContinue | Where-Object {
+    $_.Name -like "ClashOfClanker*.pkg" -or
+    $_.Name -like "ClashOfClanker-*.exe" -or
+    $_.Name -like "ClashOfClanker-*.zip" -or
+    $_.Name -eq "SHA256SUMS.txt"
+} | Remove-Item -Force
 
 # 2. Generate custom Windows app icon (.ico) from website/assets/mark.png (pure bytes, works in PS 5.1 & pwsh 7)
 $IconPath = Join-Path $BuildTmp "clash_of_clanker.ico"
 $MarkPng = Join-Path $RepoRoot "website\assets\mark.png"
 if (Test-Path $MarkPng) {
-    Write-Host "[1/5] Generating Windows app icon from website/assets/mark.png..."
+    Write-Host "[1/6] Generating Windows app icon from website/assets/mark.png..."
     $pngBytes = [System.IO.File]::ReadAllBytes($MarkPng)
-    # Read PNG IHDR width/height (big-endian uint32 at offsets 16 and 20)
     $w = ([UInt32]$pngBytes[16] -shl 24) -bor ([UInt32]$pngBytes[17] -shl 16) -bor ([UInt32]$pngBytes[18] -shl 8) -bor $pngBytes[19]
     $h = ([UInt32]$pngBytes[20] -shl 24) -bor ([UInt32]$pngBytes[21] -shl 16) -bor ([UInt32]$pngBytes[22] -shl 8) -bor $pngBytes[23]
     $icoW = if ($w -ge 256) { [Byte]0 } else { [Byte]$w }
@@ -110,7 +117,7 @@ function Compile-Ahk($InFile, $OutExe) {
     }
 }
 
-Write-Host "[2/5] Compiling ClashOfClanker.exe..."
+Write-Host "[2/6] Compiling ClashOfClanker.exe..."
 $BotOutExe = Join-Path $StageDir "ClashOfClanker.exe"
 Compile-Ahk (Join-Path $RepoRoot "ADBcoc_bot.ahk") $BotOutExe
 $bb = [System.IO.File]::ReadAllBytes($BotOutExe)
@@ -132,8 +139,8 @@ if ($IncludeVisualizer) {
     Compile-Ahk (Join-Path $RepoRoot "ADBcoc_bot_click_visualizer.ahk") (Join-Path $StageDir "ClashOfClankerVisualizer.exe")
 }
 
-# 4. Build standalone native Rust vision_hook.exe (zero Python/OpenCV/Rust needed by end users!)
-Write-Host "[3/5] Building standalone Rust bin/vision_hook.exe..."
+# 4. Build standalone native Rust vision_hook.exe (zero Python/OpenCV/Rust needed by end users)
+Write-Host "[3/6] Building standalone Rust bin/vision_hook.exe..."
 $VisionCrateDir = Join-Path $RepoRoot "src\vision_rs"
 Push-Location $VisionCrateDir
 try {
@@ -162,7 +169,7 @@ $rustKB = [Math]::Round((Get-Item $CopiedVisionExe).Length / 1KB, 1)
 Write-Host ("      Bundled standalone bin/vision_hook.exe ({0} KB, GuardCF=0x{1:X4})" -f $rustKB, $dllChars)
 
 # 5. Bundle adb.exe + required Win32 USB DLLs
-Write-Host "[4/5] Bundling ADB runtime..."
+Write-Host "[4/6] Bundling ADB runtime..."
 $AdbSourceDir = $null
 $AdbCandidates = @(
     "C:\Program Files\Google\Play Games Developer Emulator\current\emulator",
@@ -196,72 +203,47 @@ if ($AdbSourceDir) {
     Write-Warning "adb.exe not found locally (re-run with -DownloadAdb to fetch official Platform-Tools)."
 }
 
-# 6. Copy ONLY essential runtime assets (cropped OCR templates, pinch helper APKs, GPL license)
-Write-Host "[5/5] Copying essential runtime assets (OCR templates, pinch APKs, LICENSE)..."
+# 6. Copy essential runtime assets AND verify + bundle frozen ClashOfClankerSetup.exe (Conduit model)
+Write-Host "[5/6] Copying essential runtime assets and pinned self-updater..."
 New-Item -ItemType Directory -Force -Path (Join-Path $StageDir "OCRimages\cropped images") | Out-Null
 Copy-Item -Force (Join-Path $RepoRoot "OCRimages\cropped images\*.png") (Join-Path $StageDir "OCRimages\cropped images\")
 New-Item -ItemType Directory -Force -Path (Join-Path $StageDir "pinch_test\dist") | Out-Null
 Copy-Item -Force (Join-Path $RepoRoot "pinch_test\dist\*.apk") (Join-Path $StageDir "pinch_test\dist\")
 Copy-Item -Force (Join-Path $RepoRoot "LICENSE") $StageDir
 
+$DistSetupExe = Join-Path $DistRoot "ClashOfClankerSetup.exe"
+$StageSetupExe = Join-Path $StageDir "ClashOfClankerSetup.exe"
+if (-not $SkipPinnedSetup) {
+    if (!(Test-Path -LiteralPath $PinnedSetupExe -PathType Leaf) -or !(Test-Path -LiteralPath $PinnedSetupSha -PathType Leaf)) {
+        throw "Missing pinned web installer or checksum file under packaging\web\. Run packaging\build_installer_cpp.ps1 -UpdatePinned."
+    }
+    $ExpectedPinHex = ((Get-Content -LiteralPath $PinnedSetupSha -TotalCount 1) -split '\s+')[0].ToLowerInvariant()
+    $ActualPinHex = (Get-FileHash -Algorithm SHA256 -LiteralPath $PinnedSetupExe).Hash.ToLowerInvariant()
+    if ($ActualPinHex -ne $ExpectedPinHex) {
+        throw ("Pinned packaging\web\ClashOfClankerSetup.exe SHA-256 mismatch: expected {0}, got {1}." -f $ExpectedPinHex, $ActualPinHex)
+    }
+    Copy-Item -Force -LiteralPath $PinnedSetupExe -Destination $StageSetupExe
+    Copy-Item -Force -LiteralPath $PinnedSetupExe -Destination $DistSetupExe
+    Write-Host "      Verified & bundled frozen ClashOfClankerSetup.exe (SHA256 $ActualPinHex)"
+}
+
 # Create compressed app payload package (Compress-Archive requires a .zip suffix in PS 5.1)
+$CleanVer = $Version.TrimStart("v")
+$PkgFileName = "ClashOfClanker-v$CleanVer.pkg"
 $PkgTmpZip = Join-Path $BuildTmp "ClashOfClanker.zip"
-$PkgPath = Join-Path $DistRoot "ClashOfClanker.pkg"
+$PkgPath = Join-Path $DistRoot $PkgFileName
 if (Test-Path $PkgTmpZip) { Remove-Item -Force $PkgTmpZip }
 if (Test-Path $PkgPath) { Remove-Item -Force $PkgPath }
 Compress-Archive -Path "$StageDir\*" -DestinationPath $PkgTmpZip -CompressionLevel Optimal
 Move-Item -Force $PkgTmpZip $PkgPath
 $pkgMB = [Math]::Round((Get-Item $PkgPath).Length / 1MB, 2)
-Write-Host "Built app package: $PkgPath ($pkgMB MB)"
-
-# Build single-file Windows Installer (prefers NSIS if installed, else Inno Setup)
-$FileVersion = if ($Version -match '^(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?') {
-    $rev = if ($Matches[4]) { $Matches[4] } else { "0" }
-    "$($Matches[1]).$($Matches[2]).$($Matches[3]).$rev"
-} else {
-    "0.0.0.0"
-}
-if (-not $SkipInstaller) {
-    $SetupOut = Join-Path $DistRoot "ClashOfClanker-Setup.exe"
-    if (Test-Path $SetupOut) { Remove-Item -Force $SetupOut }
-
-    $MakeNsis = @(
-        (Get-Command makensis.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source),
-        "C:\Program Files (x86)\NSIS\makensis.exe",
-        "C:\Program Files\NSIS\makensis.exe"
-    ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
-
-    $Iscc = @(
-        "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
-        "C:\Program Files\Inno Setup 6\ISCC.exe"
-    ) | Where-Object { Test-Path $_ } | Select-Object -First 1
-
-    if ($MakeNsis) {
-        Write-Host "Building NSIS single-file installer ClashOfClanker-Setup.exe..."
-        $nsisArgs = @("/DAPP_VERSION=$Version", "/DAPP_FILE_VERSION=$FileVersion", "/DSTAGE_DIR=$StageDir", "/DOUT_FILE=$SetupOut")
-        if ($IconPath -and (Test-Path $IconPath)) { $nsisArgs += "/DICON_FILE=$IconPath" }
-        $nsisArgs += (Join-Path $PSScriptRoot "ClashOfClanker.nsi")
-        & $MakeNsis @nsisArgs
-        if ($LASTEXITCODE -ne 0 -or !(Test-Path $SetupOut)) { throw "NSIS build failed." }
-        $setupMB = [Math]::Round((Get-Item $SetupOut).Length / 1MB, 2)
-        Write-Host "Built single-file installer: $SetupOut ($setupMB MB)"
-    } elseif ($Iscc) {
-        Write-Host "Building Inno Setup single-file installer ClashOfClanker-Setup.exe..."
-        & $Iscc "/DAppVersion=$Version" "/DAppFileVersion=$FileVersion" "/DStageDir=$StageDir" "/DOutDir=$DistRoot" (Join-Path $PSScriptRoot "ClashOfClanker.iss")
-        if ($LASTEXITCODE -ne 0 -or !(Test-Path $SetupOut)) { throw "Inno Setup build failed." }
-        $setupMB = [Math]::Round((Get-Item $SetupOut).Length / 1MB, 2)
-        Write-Host "Built single-file installer: $SetupOut ($setupMB MB)"
-    } else {
-        Write-Warning "Neither NSIS (makensis.exe) nor Inno Setup (ISCC.exe) found; skipped ClashOfClanker-Setup.exe."
-    }
-}
+Write-Host "Built versioned app package: $PkgPath ($pkgMB MB)"
 
 # Generate SHA256SUMS.txt (UTF-8 without BOM, LF)
 $ChecksumsPath = Join-Path $DistRoot "SHA256SUMS.txt"
 $HashTargets = @()
-if (-not $SkipInstaller) {
-    $CandidateSetup = Join-Path $DistRoot "ClashOfClanker-Setup.exe"
-    if (Test-Path $CandidateSetup) { $HashTargets += $CandidateSetup }
+if (-not $SkipPinnedSetup -and (Test-Path -LiteralPath $DistSetupExe -PathType Leaf)) {
+    $HashTargets += $DistSetupExe
 }
 $HashTargets += $PkgPath
 $SumLines = foreach ($Target in $HashTargets) {
@@ -282,9 +264,8 @@ if (-not $SkipDefenderScan) {
             $CopiedVisionExe,
             $PkgPath
         )
-        $CandidateSetup = Join-Path $DistRoot "ClashOfClanker-Setup.exe"
-        if (-not $SkipInstaller -and (Test-Path $CandidateSetup)) {
-            $ScanTargets += $CandidateSetup
+        if (-not $SkipPinnedSetup -and (Test-Path -LiteralPath $DistSetupExe -PathType Leaf)) {
+            $ScanTargets += $DistSetupExe
         }
         foreach ($Target in $ScanTargets) {
             Write-Host "      Scanning $([IO.Path]::GetFileName($Target))..."

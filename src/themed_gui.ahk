@@ -22,7 +22,7 @@ global ThemedHeaderPic := ""
 global ThemedHeaderW := 464
 global ThemedHeaderH := 78
 global ThemedActiveTab := 1
-global ThemedTabPages := Map(1, [], 2, [], 3, [], 4, [], 5, [])
+global ThemedTabPages := Map(1, [], 2, [], 3, [], 4, [], 5, [], 6, [])
 global ThemedTabButtons := []
 global ThemedCustomButtons := Map() ; hwnd -> control descriptor
 global ThemedHoveredHwnd := 0
@@ -82,6 +82,14 @@ class ThemedActionButton {
         if (StrLower(eventName) == "click")
             this.onClick := callback
     }
+
+    SetState(label, sublabel := "", styleName := "") {
+        this.label := label
+        this.sublabel := sublabel
+        if (styleName != "")
+            this.styleName := styleName
+        ThemedRedrawButton(this, false)
+    }
 }
 
 ThemedInitResources() {
@@ -104,16 +112,21 @@ ThemedPickFont(candidates) {
     return "Segoe UI"
 }
 
-ThemedInitWindow(title, winW := 464, winH := 634) {
+ThemedInitWindow(title, winW := 464, winH := 634, tabNames := "") {
     global ThemedGuiRef, ThemedHeaderPic, ThemedHeaderW, ThemedHeaderH
     global ThemedTabPages, ThemedTabButtons, ThemedCustomButtons, ThemedHoveredHwnd
     global ThemedAlwaysOnTop, ThemedPinOrbObj
     global THEMED_CLR_BG, THEMED_CLR_INK, THEMED_FONT_BODY
 
+    if !IsObject(tabNames)
+        tabNames := ["Control", "Calib", "Farming", "Settings", "ADB", "Update"]
+
     ThemedInitResources()
     ThemedHeaderW := winW
     ThemedHeaderH := 78
-    ThemedTabPages := Map(1, [], 2, [], 3, [], 4, [], 5, [])
+    ThemedTabPages := Map()
+    Loop tabNames.Length
+        ThemedTabPages[A_Index] := []
     ThemedTabButtons := []
     ThemedCustomButtons := Map()
     ThemedHoveredHwnd := 0
@@ -136,14 +149,13 @@ ThemedInitWindow(title, winW := 464, winH := 634) {
     ThemedAddOrbButton(g, winW - 60, 10, 22, 22, "min", (*) => g.Minimize())
     ThemedAddOrbButton(g, winW - 32, 10, 22, 22, "close", (*) => ExitApp())
 
-    ; Seamless 5-tab timber strip
-    local tabNames := ["Control", "Calib", "Farming", "Settings", "ADB"]
-    local sidePad := 8
-    local tabW := 90
+    ; Seamless timber tab strip sized cleanly across all tabs
+    local tabW := (tabNames.Length >= 6) ? 74 : 90
+    local sidePad := Max(4, Floor((winW - tabNames.Length * tabW) / 2))
     local leftCap := g.Add("Pic", "x0 y" ThemedHeaderH " w" sidePad " h42 +0xE +0x4000000")
     ThemedSetPicBitmap(leftCap, ThemedRenderTimberCap(sidePad, 42))
     local rightCapX := sidePad + tabNames.Length * tabW
-    local rightCapW := winW - rightCapX
+    local rightCapW := Max(1, winW - rightCapX)
     local rightCap := g.Add("Pic", "x" rightCapX " y" ThemedHeaderH " w" rightCapW " h42 +0xE +0x4000000")
     ThemedSetPicBitmap(rightCap, ThemedRenderTimberCap(rightCapW, 42))
 
@@ -561,14 +573,14 @@ ThemedRenderTabButton(w, h, label, isActive, isHover) {
     if isActive {
         ThemedFillRoundedGrad(c.g, pad, 4, w - pad * 2, h + 4, 9, 0xFFFDF8EC, 0xFFF4ECD9)
         ThemedStrokeRounded(c.g, pad, 4, w - pad * 2, h + 4, 9, 0xFFD9A441, 1.8)
-        ThemedFillRoundedSolid(c.g, 16, 6, w - 32, 3, 1.5, 0xFFD9A441)
-        ThemedDrawText(c.g, label, 0, 7, w, h - 7, THEMED_FONT_DISPLAY, 10, 0, 0xFF2A2018, 1, 0)
+        ThemedFillRoundedSolid(c.g, 12, 6, w - 24, 3, 1.5, 0xFFD9A441)
+        ThemedDrawText(c.g, label, 0, 7, w, h - 7, THEMED_FONT_DISPLAY, 9.5, 0, 0xFF2A2018, 1, 0)
     } else {
         local topC := isHover ? 0xFF5E4A3A : 0xFF47372A
         local botC := isHover ? 0xFF423327 : 0xFF33261D
         ThemedFillRoundedGrad(c.g, pad, 8, w - pad * 2, h - 6, 8, topC, botC)
         ThemedStrokeRounded(c.g, pad, 8, w - pad * 2, h - 6, 8, 0xFF1D140E, 1.2)
-        ThemedDrawText(c.g, label, 0, 8, w, h - 10, THEMED_FONT_DISPLAY, 9.5, 0, 0xFFEDE0C8, 1, 0x99000000)
+        ThemedDrawText(c.g, label, 0, 8, w, h - 10, THEMED_FONT_DISPLAY, 9.0, 0, 0xFFEDE0C8, 1, 0x99000000)
     }
     return ThemedFinishCanvas(c)
 }

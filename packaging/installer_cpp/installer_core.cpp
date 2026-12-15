@@ -8,29 +8,31 @@
 #include "installer_core.h"
 
 #include <windows.h>
-#include <winhttp.h>
 #include <bcrypt.h>
+#include <tlhelp32.h>
+#include <winhttp.h>
 
 #include <algorithm>
 #include <cctype>
+#include <cwchar>
 #include <cwctype>
 #include <string>
 #include <vector>
 
+#pragma warning(push, 3)
 #include "third_party/miniz/miniz.h"
+#pragma warning(pop)
 
 namespace coc_installer {
 
 namespace {
 
-std::string ToLowerAscii(const std::string& s) {
-    std::string out;
-    out.reserve(s.size());
-    for (unsigned char c : s) {
-        out.push_back(static_cast<char>(std::tolower(c)));
-    }
-    return out;
-}
+constexpr wchar_t kUserAgent[] = L"ClashOfClankerSetup/1.0";
+constexpr const wchar_t* kAllowedHosts[] = {
+    L"github.com",
+    L"objects.githubusercontent.com",
+    L"release-assets.githubusercontent.com",
+};
 
 std::wstring ToLowerWide(const std::wstring& s) {
     std::wstring out;
@@ -45,7 +47,7 @@ bool IsLowerHexDigit(char c) {
     return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
 }
 
-bool IsHexString(const std::string& s, std::string& outLower) {
+bool IsHexDigest64(const std::string& s, std::string& outLower) {
     if (s.size() != 64) {
         return false;
     }
@@ -81,25 +83,354 @@ std::wstring JoinPath(const std::wstring& a, const std::wstring& b) {
     return a + L'\\' + b;
 }
 
+bool IsDigitsSegment(const std::wstring& text, size_t begin, size_t end) {
+    if (end <= begin || end - begin > 5) {
+        return false;
+    }
+    for (size_t i = begin; i < end; ++i) {
+        if (text[i] < L'0' || text[i] > L'9') {
+            return false;
+        }
+    }
+    return true;
+}
+
+struct ParsedUrl {
+    bool https = false;
+    INTERNET_PORT port = 0;
+    std::wstring host;
+    std::wstring path;
+};
+
+bool CrackUrlParts(const std::wstring& url, ParsedUrl& out) {
+    URL_COMPONENTS uc{};
+    uc.dwStructSize = sizeof(uc);
+    uc.dwSchemeLength = static_cast<DWORD>(-1);
+    uc.dwHostNameLength = static_cast<DWORD>(-1);
+    uc.dwUrlPathLength = static_cast<DWORD>(-1);
+    uc.dwExtraInfoLength = static_cast<DWORD>(-1);
+    if (!WinHttpCrackUrl(url.c_str(), static_cast<DWORD>(url.size()), 0, &uc)) {
+        return false;
+    }
+    out.https = (uc.nScheme == INTERNET_SCHEME_HTTPS);
+    out.port = uc.nPort;
+    if (uc.lpszHostName && uc.dwHostNameLength > 0) {
+        out.host.assign(uc.lpszHostName, uc.dwHostNameLength);
+    }
+    if (uc.lpszUrlPath && uc.dwUrlPathLength > 0) {
+        out.path.assign(uc.lpszUrlPath, uc.dwUrlPathLength);
+    } else {
+        out.path = L"/";
+    }
+    if (uc.lpszExtraInfo && uc.dwExtraInfoLength > 0) {
+        out.path.append(uc.lpszExtraInfo, uc.dwExtraInfoLength);
+    }
+    return true;
+}
+
+bool IsAllowedParsedUrl(const ParsedUrl& u) {
+    if (!u.https || u.port != INTERNET_DEFAULT_HTTPS_PORT || u.host.empty()) {
+        return false;
+    }
+    for (const wchar_t* allowed : kAllowedHosts) {
+        if (_wcsicmp(u.host.c_str(), allowed) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::wstring QueryHeaderString(HINTERNET hRequest, DWORD info) {
+    DWORD bytes = 0;
+    WinHttpQueryHeaders(hRequest, info, WINHTTP_HEADER_NAME_BY_INDEX,
+                        WINHTTP_NO_OUTPUT_BUFFER, &bytes, WINHTTP_NO_HEADER_INDEX);
+    if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || bytes == 0) {
+        return L"";
+    }
+    std::wstring val(bytes / sizeof(wchar_t) + 1, L'\0');
+    if (!WinHttpQueryHeaders(hRequest, info, WINHTTP_HEADER_NAME_BY_INDEX,
+                             &val[0], &bytes, WINHTTP_NO_HEADER_INDEX)) {
+        return L"";
+    }
+    val.resize(wcslen(val.c_str()));
+    return val;
+}
+
+std::wstring ResolveRedirectUrl(const ParsedUrl& current, const std::wstring& location) {
+    if (location.empty()) {
+        return L"";
+    }
+    if (location.front() == L'/') {
+        return L"https://" + current.host + location;
+    }
+    return location;
+}
+
+bool HttpGetSingleHop(HINTERNET hSession,
+                      const std::wstring& url,
+                      bool readBody,
+                      size_t maxBytes,
+                      const ProgressCallback& onProgress,
+                      const std::atomic<bool>* cancelFlag,
+                      DWORD& outStatus,
+                      std::wstring& outLocation,
+                      std::vector<uint8_t>& outBytes,
+                      std::wstring& outError) {
+    outStatus = 0;
+    outLocation.clear();
+    outBytes.clear();
+
+    ParsedUrl parsed{};
+    if (!CrackUrlParts(url, parsed) || !IsAllowedParsedUrl(parsed)) {
+        outError = L"Refused non-HTTPS or untrusted URL: " + url;
+        return false;
+    }
+
+    HINTERNET hConnect = WinHttpConnect(hSession, parsed.host.c_str(), parsed.port, 0);
+    if (!hConnect) {
+        outError = L"Failed connecting to " + parsed.host + L": " + FormatWin32Error(GetLastError());
+        return false;
+    }
+
+    HINTERNET hRequest = WinHttpOpenRequest(hConnect,
+                                            L"GET",
+                                            parsed.path.c_str(),
+                                            nullptr,
+                                            WINHTTP_NO_REFERER,
+                                            WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                            WINHTTP_FLAG_SECURE | WINHTTP_FLAG_REFRESH);
+    if (!hRequest) {
+        DWORD err = GetLastError();
+        WinHttpCloseHandle(hConnect);
+        outError = L"WinHttpOpenRequest failed: " + FormatWin32Error(err);
+        return false;
+    }
+
+    // Handle redirects manually so every single hop is validated against kAllowedHosts before connecting.
+    DWORD disableRedirects = WINHTTP_DISABLE_REDIRECTS;
+    WinHttpSetOption(hRequest, WINHTTP_OPTION_DISABLE_FEATURE, &disableRedirects, sizeof(disableRedirects));
+
+    auto cleanup = [&]() {
+        WinHttpCloseHandle(hRequest);
+        WinHttpCloseHandle(hConnect);
+    };
+
+    if (cancelFlag && cancelFlag->load()) {
+        cleanup();
+        outError = L"Cancelled.";
+        return false;
+    }
+
+    if (!WinHttpSendRequest(hRequest,
+                            WINHTTP_NO_ADDITIONAL_HEADERS,
+                            0,
+                            WINHTTP_NO_REQUEST_DATA,
+                            0,
+                            0,
+                            0)) {
+        DWORD err = GetLastError();
+        cleanup();
+        outError = L"Network request failed: " + FormatWin32Error(err);
+        return false;
+    }
+
+    if (!WinHttpReceiveResponse(hRequest, nullptr)) {
+        DWORD err = GetLastError();
+        cleanup();
+        outError = L"No response from GitHub: " + FormatWin32Error(err);
+        return false;
+    }
+
+    DWORD statusCode = 0;
+    DWORD statusSize = sizeof(statusCode);
+    if (!WinHttpQueryHeaders(hRequest,
+                             WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                             WINHTTP_HEADER_NAME_BY_INDEX,
+                             &statusCode,
+                             &statusSize,
+                             WINHTTP_NO_HEADER_INDEX)) {
+        DWORD err = GetLastError();
+        cleanup();
+        outError = L"Failed reading HTTP status: " + FormatWin32Error(err);
+        return false;
+    }
+
+    outStatus = statusCode;
+    outLocation = ResolveRedirectUrl(parsed, QueryHeaderString(hRequest, WINHTTP_QUERY_LOCATION));
+
+    if (!readBody || statusCode != 200) {
+        cleanup();
+        return true;
+    }
+
+    uint64_t declaredTotal = 0;
+    std::wstring lenStr = QueryHeaderString(hRequest, WINHTTP_QUERY_CONTENT_LENGTH);
+    if (!lenStr.empty()) {
+        declaredTotal = _wcstoui64(lenStr.c_str(), nullptr, 10);
+        if (declaredTotal > maxBytes) {
+            cleanup();
+            outError = L"Remote file exceeds safety size limit.";
+            return false;
+        }
+        if (declaredTotal > 0) {
+            outBytes.reserve(static_cast<size_t>(declaredTotal));
+        }
+    }
+
+    for (;;) {
+        if (cancelFlag && cancelFlag->load()) {
+            cleanup();
+            outError = L"Cancelled.";
+            return false;
+        }
+
+        DWORD avail = 0;
+        if (!WinHttpQueryDataAvailable(hRequest, &avail)) {
+            DWORD err = GetLastError();
+            cleanup();
+            outError = L"Error reading network stream: " + FormatWin32Error(err);
+            return false;
+        }
+        if (avail == 0) {
+            break;
+        }
+
+        while (avail > 0) {
+            if (cancelFlag && cancelFlag->load()) {
+                cleanup();
+                outError = L"Cancelled.";
+                return false;
+            }
+            DWORD toRead = std::min<DWORD>(avail, 64 * 1024);
+            if (outBytes.size() + toRead > maxBytes) {
+                cleanup();
+                outError = L"Downloaded payload exceeded safety size limit.";
+                return false;
+            }
+            size_t oldSize = outBytes.size();
+            outBytes.resize(oldSize + toRead);
+            DWORD readBytes = 0;
+            if (!WinHttpReadData(hRequest, outBytes.data() + oldSize, toRead, &readBytes)) {
+                DWORD err = GetLastError();
+                cleanup();
+                outError = L"Error reading network stream: " + FormatWin32Error(err);
+                return false;
+            }
+            outBytes.resize(oldSize + readBytes);
+            if (readBytes == 0) {
+                break;
+            }
+            avail -= std::min<DWORD>(avail, readBytes);
+            if (onProgress) {
+                onProgress(outBytes.size(), declaredTotal, L"Downloading release...");
+            }
+        }
+    }
+
+    cleanup();
+    if (declaredTotal != 0 && outBytes.size() != declaredTotal) {
+        outError = L"Downloaded file was incomplete.";
+        outBytes.clear();
+        return false;
+    }
+    return true;
+}
+
+HINTERNET OpenWinHttpSession(std::wstring& outError) {
+    HINTERNET hSession = WinHttpOpen(kUserAgent,
+                                     WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                                     WINHTTP_NO_PROXY_NAME,
+                                     WINHTTP_NO_PROXY_BYPASS,
+                                     0);
+    if (!hSession) {
+        hSession = WinHttpOpen(kUserAgent,
+                               WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                               WINHTTP_NO_PROXY_NAME,
+                               WINHTTP_NO_PROXY_BYPASS,
+                               0);
+    }
+    if (!hSession) {
+        outError = L"WinHttpOpen failed: " + FormatWin32Error(GetLastError());
+        return nullptr;
+    }
+
+    DWORD secProto = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
+    if (!WinHttpSetOption(hSession, WINHTTP_OPTION_SECURE_PROTOCOLS, &secProto, sizeof(secProto))) {
+        secProto = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
+        WinHttpSetOption(hSession, WINHTTP_OPTION_SECURE_PROTOCOLS, &secProto, sizeof(secProto));
+    }
+    WinHttpSetTimeouts(hSession, 15000, 15000, 30000, 60000);
+    return hSession;
+}
+
+bool HttpGetFollowed(HINTERNET hSession,
+                     const std::wstring& startUrl,
+                     size_t maxBytes,
+                     const ProgressCallback& onProgress,
+                     const std::atomic<bool>* cancelFlag,
+                     std::vector<uint8_t>& outBytes,
+                     std::wstring& outError) {
+    std::wstring currentUrl = startUrl;
+    for (int hop = 0; hop < 8; ++hop) {
+        DWORD status = 0;
+        std::wstring location;
+        if (!HttpGetSingleHop(hSession, currentUrl, true, maxBytes, onProgress, cancelFlag,
+                              status, location, outBytes, outError)) {
+            return false;
+        }
+        if (status == 200) {
+            return true;
+        }
+        if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+            if (location.empty() || !IsAllowedHttpsUrl(location)) {
+                outError = L"Blocked unsafe redirect while fetching release.";
+                return false;
+            }
+            currentUrl = location;
+            continue;
+        }
+        outError = L"Download failed with HTTP status " + std::to_wstring(status) + L" for " + currentUrl;
+        return false;
+    }
+    outError = L"Too many redirects while fetching release from GitHub.";
+    return false;
+}
+
 bool WriteAllBytes(const std::wstring& filePath,
                    const uint8_t* data,
                    size_t size,
                    std::wstring& outError) {
-    HANDLE hFile = CreateFileW(filePath.c_str(),
-                               GENERIC_WRITE,
-                               0,
-                               nullptr,
-                               CREATE_ALWAYS,
-                               FILE_ATTRIBUTE_NORMAL,
-                               nullptr);
+    HANDLE hFile = INVALID_HANDLE_VALUE;
+    DWORD lastErr = 0;
+    for (int attempt = 0; attempt < 10; ++attempt) {
+        hFile = CreateFileW(filePath.c_str(),
+                            GENERIC_WRITE,
+                            0,
+                            nullptr,
+                            CREATE_ALWAYS,
+                            FILE_ATTRIBUTE_NORMAL,
+                            nullptr);
+        if (hFile != INVALID_HANDLE_VALUE) {
+            break;
+        }
+        lastErr = GetLastError();
+        if (lastErr != ERROR_SHARING_VIOLATION &&
+            lastErr != ERROR_LOCK_VIOLATION &&
+            lastErr != ERROR_ACCESS_DENIED) {
+            break;
+        }
+        Sleep(200);
+    }
+
     if (hFile == INVALID_HANDLE_VALUE) {
-        DWORD err = GetLastError();
-        if (err == ERROR_SHARING_VIOLATION || err == ERROR_LOCK_VIOLATION || err == ERROR_ACCESS_DENIED) {
+        if (lastErr == ERROR_SHARING_VIOLATION ||
+            lastErr == ERROR_LOCK_VIOLATION ||
+            lastErr == ERROR_ACCESS_DENIED) {
             outError = L"Cannot write \"" + filePath +
-                       L"\" (it may be open or running). Close Clash of Clanker and try again. (" +
-                       FormatWin32Error(err) + L")";
+                       L"\" (it may still be running). Close Clash of Clanker and try again. (" +
+                       FormatWin32Error(lastErr) + L")";
         } else {
-            outError = L"Failed to create \"" + filePath + L"\": " + FormatWin32Error(err);
+            outError = L"Failed to create \"" + filePath + L"\": " + FormatWin32Error(lastErr);
         }
         return false;
     }
@@ -126,32 +457,31 @@ bool WriteAllBytes(const std::wstring& filePath,
     return true;
 }
 
-struct RedirectCaptureContext {
-    std::vector<std::wstring>* redirects;
+struct EnumCloseData {
+    const std::vector<DWORD>* pids;
 };
 
-void CALLBACK HttpStatusCallback(HINTERNET /*hInternet*/,
-                                 DWORD_PTR dwContext,
-                                 DWORD dwInternetStatus,
-                                 LPVOID lpvStatusInformation,
-                                 DWORD dwStatusInformationLength) {
-    if (dwInternetStatus != WINHTTP_CALLBACK_STATUS_REDIRECT || !dwContext || !lpvStatusInformation) {
-        return;
+BOOL CALLBACK EnumCloseWindowsProc(HWND hwnd, LPARAM lParam) {
+    auto* data = reinterpret_cast<EnumCloseData*>(lParam);
+    if (!data || !data->pids) {
+        return FALSE;
     }
-    auto* ctx = reinterpret_cast<RedirectCaptureContext*>(dwContext);
-    if (!ctx->redirects) {
-        return;
+    DWORD wndPid = 0;
+    GetWindowThreadProcessId(hwnd, &wndPid);
+    for (DWORD pid : *data->pids) {
+        if (wndPid == pid) {
+            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            break;
+        }
     }
-    const wchar_t* urlPtr = reinterpret_cast<const wchar_t*>(lpvStatusInformation);
-    if (dwStatusInformationLength == 0) {
-        ctx->redirects->emplace_back(urlPtr);
-        return;
+    return TRUE;
+}
+
+bool EndsWithIgnoreCase(const std::wstring& value, const std::wstring& suffix) {
+    if (value.size() < suffix.size()) {
+        return false;
     }
-    size_t maxChars = static_cast<size_t>(dwStatusInformationLength);
-    size_t len = wcsnlen(urlPtr, maxChars);
-    if (len > 0) {
-        ctx->redirects->emplace_back(urlPtr, len);
-    }
+    return _wcsicmp(value.c_str() + (value.size() - suffix.size()), suffix.c_str()) == 0;
 }
 
 }  // namespace
@@ -171,6 +501,24 @@ bool Utf8ToWide(const std::string& utf8, std::wstring& outWide) {
     int converted = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
                                         utf8.data(), static_cast<int>(utf8.size()),
                                         &outWide[0], needed);
+    return converted == needed;
+}
+
+bool WideToUtf8(const std::wstring& wide, std::string& outUtf8) {
+    if (wide.empty()) {
+        outUtf8.clear();
+        return true;
+    }
+    int needed = WideCharToMultiByte(CP_UTF8, 0,
+                                     wide.data(), static_cast<int>(wide.size()),
+                                     nullptr, 0, nullptr, nullptr);
+    if (needed <= 0) {
+        return false;
+    }
+    outUtf8.resize(static_cast<size_t>(needed));
+    int converted = WideCharToMultiByte(CP_UTF8, 0,
+                                        wide.data(), static_cast<int>(wide.size()),
+                                        &outUtf8[0], needed, nullptr, nullptr);
     return converted == needed;
 }
 
@@ -203,93 +551,128 @@ std::wstring FormatWin32Error(unsigned long errorCode) {
     return result;
 }
 
-bool ParseChannelManifest(const std::string& text,
-                          std::wstring& outVersion,
-                          std::wstring& outUrl,
-                          std::string& outSha256HexLower) {
+bool IsAllowedHttpsUrl(const std::wstring& url) {
+    ParsedUrl parsed{};
+    return CrackUrlParts(url, parsed) && IsAllowedParsedUrl(parsed);
+}
+
+bool IsStableVersion(const std::wstring& version) {
+    const size_t first = version.find(L'.');
+    if (first == std::wstring::npos) {
+        return false;
+    }
+    const size_t second = version.find(L'.', first + 1);
+    if (second == std::wstring::npos) {
+        return false;
+    }
+    return IsDigitsSegment(version, 0, first) &&
+           IsDigitsSegment(version, first + 1, second) &&
+           IsDigitsSegment(version, second + 1, version.size());
+}
+
+bool ParseLatestTagRedirect(const std::wstring& location, std::wstring& outVersion) {
     outVersion.clear();
-    outUrl.clear();
-    outSha256HexLower.clear();
+    if (location.empty()) {
+        return false;
+    }
+    size_t stopPos = location.find_first_of(L"?#");
+    std::wstring clean = (stopPos == std::wstring::npos) ? location : location.substr(0, stopPos);
+    while (!clean.empty() && clean.back() == L'/') {
+        clean.pop_back();
+    }
+
+    const std::wstring fullPrefix(kTagPrefix);
+    const std::wstring relPrefix(kTagRelativePrefix);
+    std::wstring candidate;
+    if (clean.size() > fullPrefix.size() && clean.compare(0, fullPrefix.size(), fullPrefix) == 0) {
+        candidate = clean.substr(fullPrefix.size());
+    } else if (clean.size() > relPrefix.size() && clean.compare(0, relPrefix.size(), relPrefix) == 0) {
+        candidate = clean.substr(relPrefix.size());
+    } else {
+        return false;
+    }
+
+    if (!IsStableVersion(candidate)) {
+        return false;
+    }
+    outVersion = candidate;
+    return true;
+}
+
+bool ParseSha256SumsForFile(const std::string& sumsText,
+                            const std::wstring& targetFilename,
+                            std::string& outHexLower) {
+    outHexLower.clear();
+    std::string targetUtf8;
+    if (targetFilename.empty() || !WideToUtf8(targetFilename, targetUtf8)) {
+        return false;
+    }
 
     size_t pos = 0;
-    if (text.size() >= 3 &&
-        static_cast<unsigned char>(text[0]) == 0xEF &&
-        static_cast<unsigned char>(text[1]) == 0xBB &&
-        static_cast<unsigned char>(text[2]) == 0xBF) {
+    if (sumsText.size() >= 3 &&
+        static_cast<unsigned char>(sumsText[0]) == 0xEF &&
+        static_cast<unsigned char>(sumsText[1]) == 0xBB &&
+        static_cast<unsigned char>(sumsText[2]) == 0xBF) {
         pos = 3;
     }
 
-    auto trimAscii = [](std::string s) {
-        while (!s.empty() && (s.back() == '\r' || s.back() == ' ' || s.back() == '\t')) {
-            s.pop_back();
+    std::vector<std::string> matches;
+    while (pos < sumsText.size()) {
+        size_t end = sumsText.find('\n', pos);
+        if (end == std::string::npos) {
+            end = sumsText.size();
+        }
+        std::string line = sumsText.substr(pos, end - pos);
+        pos = end + 1;
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) {
+            line.pop_back();
         }
         size_t start = 0;
-        while (start < s.size() && (s[start] == ' ' || s[start] == '\t')) {
+        while (start < line.size() && (line[start] == ' ' || line[start] == '\t')) {
             ++start;
         }
-        return s.substr(start);
-    };
-
-    std::string rawVer, rawUrl, rawSha;
-    while (pos < text.size()) {
-        size_t end = text.find('\n', pos);
-        if (end == std::string::npos) {
-            end = text.size();
-        }
-        std::string line = trimAscii(text.substr(pos, end - pos));
-        pos = end + 1;
-        if (line.empty()) {
+        line = line.substr(start);
+        if (line.size() < 66) {
             continue;
         }
-        size_t eq = line.find('=');
-        if (eq == std::string::npos) {
+
+        std::string digestPart = line.substr(0, 64);
+        std::string hexLower;
+        if (!IsHexDigest64(digestPart, hexLower)) {
             continue;
         }
-        std::string key = ToLowerAscii(trimAscii(line.substr(0, eq)));
-        std::string val = trimAscii(line.substr(eq + 1));
-        if (key == "version") {
-            rawVer = val;
-        } else if (key == "url") {
-            rawUrl = val;
-        } else if (key == "sha256") {
-            rawSha = val;
+        size_t nameStart = 64;
+        while (nameStart < line.size() && (line[nameStart] == ' ' || line[nameStart] == '\t')) {
+            ++nameStart;
+        }
+        if (nameStart == 64) {
+            continue;
+        }
+        if (nameStart < line.size() && line[nameStart] == '*') {
+            ++nameStart;
+        }
+        std::string namePart = line.substr(nameStart);
+        if (namePart == targetUtf8) {
+            matches.push_back(hexLower);
         }
     }
 
-    if (rawVer.empty() || rawUrl.empty() || rawSha.empty()) {
+    if (matches.size() != 1) {
         return false;
     }
-    if (!IsHexString(rawSha, outSha256HexLower)) {
-        outSha256HexLower.clear();
-        return false;
-    }
-    if (!Utf8ToWide(rawVer, outVersion) || !Utf8ToWide(rawUrl, outUrl)) {
-        outVersion.clear();
-        outUrl.clear();
-        outSha256HexLower.clear();
-        return false;
-    }
-    for (wchar_t ch : outVersion) {
-        if (ch < 0x20 || ch == L'<' || ch == L'>' || ch == L'\"') {
-            return false;
-        }
-    }
-
-    const std::wstring allowedPrefix(kAllowedPayloadUrlPrefix);
-    if (outUrl.size() <= allowedPrefix.size() ||
-        outUrl.compare(0, allowedPrefix.size(), allowedPrefix) != 0) {
-        outVersion.clear();
-        outUrl.clear();
-        outSha256HexLower.clear();
-        return false;
-    }
-    for (wchar_t ch : outUrl) {
-        if (ch <= 0x20) {
-            return false;
-        }
-    }
-
+    outHexLower = matches[0];
     return true;
+}
+
+bool ConstantTimeHexEqual(const std::string& a, const std::string& b) {
+    if (a.size() != b.size() || a.empty()) {
+        return false;
+    }
+    unsigned char diff = 0;
+    for (size_t i = 0; i < a.size(); ++i) {
+        diff |= static_cast<unsigned char>(a[i]) ^ static_cast<unsigned char>(b[i]);
+    }
+    return diff == 0;
 }
 
 std::wstring StripLeadingV(const std::wstring& tag) {
@@ -297,6 +680,57 @@ std::wstring StripLeadingV(const std::wstring& tag) {
         return tag.substr(1);
     }
     return tag;
+}
+
+std::wstring NormalizePathForCompare(const std::wstring& path) {
+    if (path.empty()) {
+        return L"";
+    }
+    std::wstring cleaned = path;
+    for (wchar_t& ch : cleaned) {
+        if (ch == L'/') {
+            ch = L'\\';
+        }
+    }
+    if (cleaned.size() > 4 && cleaned.compare(0, 4, L"\\\\?\\") == 0) {
+        cleaned = cleaned.substr(4);
+    }
+
+    DWORD needed = GetFullPathNameW(cleaned.c_str(), 0, nullptr, nullptr);
+    std::wstring resolved = cleaned;
+    if (needed > 0) {
+        std::wstring buf(static_cast<size_t>(needed), L'\0');
+        DWORD copied = GetFullPathNameW(cleaned.c_str(), needed, &buf[0], nullptr);
+        if (copied > 0 && copied < needed) {
+            buf.resize(copied);
+            resolved = buf;
+        }
+    }
+    return TrimTrailingSlashes(resolved);
+}
+
+bool IsSamePathIgnoreCase(const std::wstring& a, const std::wstring& b) {
+    if (a.empty() || b.empty()) {
+        return false;
+    }
+    std::wstring na = NormalizePathForCompare(a);
+    std::wstring nb = NormalizePathForCompare(b);
+    return !na.empty() && _wcsicmp(na.c_str(), nb.c_str()) == 0;
+}
+
+bool IsPathInsideDir(const std::wstring& candidatePath, const std::wstring& dirPath) {
+    std::wstring normFile = NormalizePathForCompare(candidatePath);
+    std::wstring normDir = NormalizePathForCompare(dirPath);
+    if (normFile.empty() || normDir.empty()) {
+        return false;
+    }
+    if (normDir.back() != L'\\') {
+        normDir.push_back(L'\\');
+    }
+    if (normFile.size() <= normDir.size()) {
+        return false;
+    }
+    return _wcsnicmp(normFile.c_str(), normDir.c_str(), normDir.size()) == 0;
 }
 
 bool ComputeSha256Hex(const void* data,
@@ -386,7 +820,6 @@ bool NormalizeAndValidateZipEntryPath(const std::string& rawUtf8,
         return false;
     }
 
-    // Trim trailing directory slashes.
     while (!wide.empty() && (wide.back() == L'/' || wide.back() == L'\\')) {
         wide.pop_back();
     }
@@ -394,7 +827,6 @@ bool NormalizeAndValidateZipEntryPath(const std::string& rawUtf8,
         return false;
     }
 
-    // Reject leading slashes, drive colons, UNC prefixes, and control chars.
     if (wide.front() == L'/' || wide.front() == L'\\') {
         return false;
     }
@@ -405,7 +837,6 @@ bool NormalizeAndValidateZipEntryPath(const std::string& rawUtf8,
         }
     }
 
-    // Validate each slash-separated path segment (Zip-Slip protection).
     std::wstring normalized;
     size_t pos = 0;
     while (pos <= wide.size()) {
@@ -451,7 +882,6 @@ bool EnsureDirectories(const std::wstring& dirPath, std::wstring& outError) {
         return false;
     }
 
-    // Walk segments after optional drive root (e.g. "C:\").
     size_t start = 0;
     if (clean.size() >= 3 && clean[1] == L':' && (clean[2] == L'\\' || clean[2] == L'/')) {
         start = 3;
@@ -473,217 +903,52 @@ bool EnsureDirectories(const std::wstring& dirPath, std::wstring& outError) {
     return true;
 }
 
-bool HttpGetBytes(const std::wstring& url,
-                  std::vector<uint8_t>& outBytes,
-                  std::vector<std::wstring>& outRedirects,
-                  size_t maxBytes,
-                  const ProgressCallback& onProgress,
-                  const std::atomic<bool>* cancelFlag,
-                  std::wstring& outError) {
-    outBytes.clear();
-    outRedirects.clear();
-
-    URL_COMPONENTS uc{};
-    uc.dwStructSize = sizeof(uc);
-    uc.dwSchemeLength = static_cast<DWORD>(-1);
-    uc.dwHostNameLength = static_cast<DWORD>(-1);
-    uc.dwUrlPathLength = static_cast<DWORD>(-1);
-    uc.dwExtraInfoLength = static_cast<DWORD>(-1);
-
-    if (!WinHttpCrackUrl(url.c_str(), static_cast<DWORD>(url.size()), 0, &uc)) {
-        outError = L"Invalid URL: " + url;
+bool WriteUtf8FileAtomic(const std::wstring& filePath,
+                         const std::string& utf8Content,
+                         std::wstring& outError) {
+    if (filePath.empty()) {
+        outError = L"Output file path is empty.";
         return false;
     }
-    if (uc.nScheme != INTERNET_SCHEME_HTTPS) {
-        outError = L"Refusing non-HTTPS download URL: " + url;
+    std::wstring tmpPath = filePath + L".tmp";
+    const uint8_t* ptr = utf8Content.empty()
+        ? reinterpret_cast<const uint8_t*>("")
+        : reinterpret_cast<const uint8_t*>(utf8Content.data());
+    if (!WriteAllBytes(tmpPath, ptr, utf8Content.size(), outError)) {
         return false;
     }
-
-    std::wstring host(uc.lpszHostName, uc.dwHostNameLength);
-    std::wstring path;
-    if (uc.lpszUrlPath && uc.dwUrlPathLength > 0) {
-        path.assign(uc.lpszUrlPath, uc.dwUrlPathLength);
-    } else {
-        path = L"/";
+    if (!MoveFileExW(tmpPath.c_str(), filePath.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        DWORD err = GetLastError();
+        DeleteFileW(tmpPath.c_str());
+        outError = L"Failed replacing \"" + filePath + L"\": " + FormatWin32Error(err);
+        return false;
     }
-    if (uc.lpszExtraInfo && uc.dwExtraInfoLength > 0) {
-        path.append(uc.lpszExtraInfo, uc.dwExtraInfoLength);
-    }
+    return true;
+}
 
-    HINTERNET hSession = WinHttpOpen(L"ClashOfClankerSetup",
-                                     WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-                                     WINHTTP_NO_PROXY_NAME,
-                                     WINHTTP_NO_PROXY_BYPASS,
-                                     0);
+bool ResolveLatestStableVersion(std::wstring& outVersion,
+                                const std::atomic<bool>* cancelFlag,
+                                std::wstring& outError) {
+    outVersion.clear();
+    HINTERNET hSession = OpenWinHttpSession(outError);
     if (!hSession) {
-        outError = L"WinHttpOpen failed: " + FormatWin32Error(GetLastError());
         return false;
     }
 
-    // Prefer TLS 1.2 + 1.3; fall back cleanly if TLS 1.3 flag is unavailable on older Windows 10 builds.
-    DWORD secProto = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 | WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
-    if (!WinHttpSetOption(hSession, WINHTTP_OPTION_SECURE_PROTOCOLS, &secProto, sizeof(secProto))) {
-        secProto = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
-        WinHttpSetOption(hSession, WINHTTP_OPTION_SECURE_PROTOCOLS, &secProto, sizeof(secProto));
-    }
-
-    WinHttpSetTimeouts(hSession, 15000, 15000, 30000, 60000);
-
-    HINTERNET hConnect = WinHttpConnect(hSession, host.c_str(), uc.nPort, 0);
-    if (!hConnect) {
-        DWORD err = GetLastError();
-        WinHttpCloseHandle(hSession);
-        outError = L"Failed connecting to " + host + L": " + FormatWin32Error(err);
+    DWORD status = 0;
+    std::wstring location;
+    std::vector<uint8_t> unused;
+    bool ok = HttpGetSingleHop(hSession, kLatestReleaseUrl, false, 0, nullptr, cancelFlag,
+                               status, location, unused, outError);
+    WinHttpCloseHandle(hSession);
+    if (!ok) {
         return false;
     }
 
-    HINTERNET hRequest = WinHttpOpenRequest(hConnect,
-                                            L"GET",
-                                            path.c_str(),
-                                            nullptr,
-                                            WINHTTP_NO_REFERER,
-                                            WINHTTP_DEFAULT_ACCEPT_TYPES,
-                                            WINHTTP_FLAG_SECURE | WINHTTP_FLAG_REFRESH);
-    if (!hRequest) {
-        DWORD err = GetLastError();
-        WinHttpCloseHandle(hConnect);
-        WinHttpCloseHandle(hSession);
-        outError = L"WinHttpOpenRequest failed: " + FormatWin32Error(err);
+    if (status < 300 || status > 399 || !ParseLatestTagRedirect(location, outVersion)) {
+        outError = L"GitHub did not report a valid latest stable release.";
         return false;
     }
-
-    DWORD redirPolicy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
-    WinHttpSetOption(hRequest, WINHTTP_OPTION_REDIRECT_POLICY, &redirPolicy, sizeof(redirPolicy));
-
-    RedirectCaptureContext redirCtx{&outRedirects};
-    DWORD_PTR ctxPtr = reinterpret_cast<DWORD_PTR>(&redirCtx);
-    WinHttpSetOption(hRequest, WINHTTP_OPTION_CONTEXT_VALUE, &ctxPtr, sizeof(ctxPtr));
-    WinHttpSetStatusCallback(hRequest, HttpStatusCallback, WINHTTP_CALLBACK_FLAG_REDIRECT, 0);
-
-    auto cleanup = [&]() {
-        WinHttpSetStatusCallback(hRequest, nullptr, WINHTTP_CALLBACK_FLAG_ALL_NOTIFICATIONS, 0);
-        WinHttpCloseHandle(hRequest);
-        WinHttpCloseHandle(hConnect);
-        WinHttpCloseHandle(hSession);
-    };
-
-    if (cancelFlag && cancelFlag->load()) {
-        cleanup();
-        outError = L"Installation cancelled.";
-        return false;
-    }
-
-    if (!WinHttpSendRequest(hRequest,
-                            WINHTTP_NO_ADDITIONAL_HEADERS,
-                            0,
-                            WINHTTP_NO_REQUEST_DATA,
-                            0,
-                            0,
-                            0)) {
-        DWORD err = GetLastError();
-        cleanup();
-        outError = L"Network request failed: " + FormatWin32Error(err);
-        return false;
-    }
-
-    if (!WinHttpReceiveResponse(hRequest, nullptr)) {
-        DWORD err = GetLastError();
-        cleanup();
-        outError = L"No response from server: " + FormatWin32Error(err);
-        return false;
-    }
-
-    DWORD statusCode = 0;
-    DWORD statusSize = sizeof(statusCode);
-    if (!WinHttpQueryHeaders(hRequest,
-                             WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                             WINHTTP_HEADER_NAME_BY_INDEX,
-                             &statusCode,
-                             &statusSize,
-                             WINHTTP_NO_HEADER_INDEX)) {
-        DWORD err = GetLastError();
-        cleanup();
-        outError = L"Failed reading HTTP status: " + FormatWin32Error(err);
-        return false;
-    }
-
-    if (statusCode != 200) {
-        cleanup();
-        outError = L"Download failed with HTTP status " + std::to_wstring(statusCode) + L" for " + url;
-        return false;
-    }
-
-    uint64_t totalSize = 0;
-    wchar_t lenBuf[32]{};
-    DWORD lenBufBytes = sizeof(lenBuf);
-    if (WinHttpQueryHeaders(hRequest,
-                            WINHTTP_QUERY_CONTENT_LENGTH,
-                            WINHTTP_HEADER_NAME_BY_INDEX,
-                            lenBuf,
-                            &lenBufBytes,
-                            WINHTTP_NO_HEADER_INDEX)) {
-        totalSize = _wcstoui64(lenBuf, nullptr, 10);
-        if (totalSize > maxBytes) {
-            cleanup();
-            outError = L"Remote file exceeds safety size limit.";
-            return false;
-        }
-        if (totalSize > 0) {
-            outBytes.reserve(static_cast<size_t>(totalSize));
-        }
-    }
-
-    for (;;) {
-        if (cancelFlag && cancelFlag->load()) {
-            cleanup();
-            outError = L"Installation cancelled.";
-            return false;
-        }
-
-        DWORD avail = 0;
-        if (!WinHttpQueryDataAvailable(hRequest, &avail)) {
-            DWORD err = GetLastError();
-            cleanup();
-            outError = L"Error checking network data: " + FormatWin32Error(err);
-            return false;
-        }
-        if (avail == 0) {
-            break;
-        }
-
-        while (avail > 0) {
-            if (cancelFlag && cancelFlag->load()) {
-                cleanup();
-                outError = L"Installation cancelled.";
-                return false;
-            }
-            DWORD toRead = std::min<DWORD>(avail, 64 * 1024);
-            if (outBytes.size() + toRead > maxBytes) {
-                cleanup();
-                outError = L"Downloaded payload exceeded safety size limit.";
-                return false;
-            }
-            size_t oldSize = outBytes.size();
-            outBytes.resize(oldSize + toRead);
-            DWORD readBytes = 0;
-            if (!WinHttpReadData(hRequest, outBytes.data() + oldSize, toRead, &readBytes)) {
-                DWORD err = GetLastError();
-                cleanup();
-                outError = L"Error reading network stream: " + FormatWin32Error(err);
-                return false;
-            }
-            outBytes.resize(oldSize + readBytes);
-            if (readBytes == 0) {
-                break;
-            }
-            avail -= std::min<DWORD>(avail, readBytes);
-            if (onProgress) {
-                onProgress(outBytes.size(), totalSize, L"Downloading release...");
-            }
-        }
-    }
-
-    cleanup();
     return true;
 }
 
@@ -696,32 +961,56 @@ bool DownloadAndVerifyLatestRelease(std::vector<uint8_t>& outPkgBytes,
     outVersion.clear();
 
     if (onProgress) {
-        onProgress(5, 100, L"Checking latest release channel...");
+        onProgress(5, 100, L"Checking latest GitHub release...");
     }
 
-    std::vector<uint8_t> manifestBytes;
-    std::vector<std::wstring> redirects;
-    if (!HttpGetBytes(kChannelManifestUrl, manifestBytes, redirects, kMaxManifestBytes, nullptr, cancelFlag, outError)) {
+    HINTERNET hSession = OpenWinHttpSession(outError);
+    if (!hSession) {
         return false;
     }
 
-    std::string manifestText(reinterpret_cast<const char*>(manifestBytes.data()), manifestBytes.size());
-    std::wstring parsedVersion;
-    std::wstring payloadUrl;
+    DWORD status = 0;
+    std::wstring location;
+    std::vector<uint8_t> unused;
+    bool ok = HttpGetSingleHop(hSession, kLatestReleaseUrl, false, 0, nullptr, cancelFlag,
+                               status, location, unused, outError);
+    if (!ok) {
+        WinHttpCloseHandle(hSession);
+        return false;
+    }
+    if (status < 300 || status > 399 || !ParseLatestTagRedirect(location, outVersion)) {
+        WinHttpCloseHandle(hSession);
+        outError = L"GitHub did not report a valid latest stable release.";
+        return false;
+    }
+
+    const std::wstring verLabel = L"v" + outVersion;
+    const std::wstring releaseBase = std::wstring(kDownloadPrefix) + outVersion + L"/";
+    const std::wstring pkgName = L"ClashOfClanker-v" + outVersion + L".pkg";
+
+    if (onProgress) {
+        onProgress(8, 100, L"Reading SHA256SUMS.txt for " + verLabel + L"...");
+    }
+
+    std::vector<uint8_t> sumsBytes;
+    if (!HttpGetFollowed(hSession, releaseBase + L"SHA256SUMS.txt", kMaxChecksumBytes,
+                         nullptr, cancelFlag, sumsBytes, outError)) {
+        WinHttpCloseHandle(hSession);
+        return false;
+    }
+
+    std::string sumsText(reinterpret_cast<const char*>(sumsBytes.data()), sumsBytes.size());
     std::string expectedHex;
-    if (!ParseChannelManifest(manifestText, parsedVersion, payloadUrl, expectedHex)) {
-        outError = L"Release channel manifest (latest.txt) is missing or invalid.";
+    if (!ParseSha256SumsForFile(sumsText, pkgName, expectedHex)) {
+        WinHttpCloseHandle(hSession);
+        outError = L"SHA256SUMS.txt on release " + verLabel + L" does not list " + pkgName + L".";
         return false;
     }
-
-    outVersion = StripLeadingV(parsedVersion);
-    std::wstring verLabel = outVersion.empty() ? L"latest" : (L"v" + outVersion);
 
     if (onProgress) {
         onProgress(10, 100, L"Downloading Clash of Clanker " + verLabel + L"...");
     }
 
-    std::vector<std::wstring> pkgRedirects;
     auto dlProgress = [&](uint64_t done, uint64_t total, const std::wstring&) {
         if (!onProgress) {
             return;
@@ -746,13 +1035,16 @@ bool DownloadAndVerifyLatestRelease(std::vector<uint8_t>& outPkgBytes,
         onProgress(pct, 100, msg);
     };
 
-    if (!HttpGetBytes(payloadUrl, outPkgBytes, pkgRedirects, kMaxPackageBytes, dlProgress, cancelFlag, outError)) {
+    if (!HttpGetFollowed(hSession, releaseBase + pkgName, kMaxPackageBytes,
+                         dlProgress, cancelFlag, outPkgBytes, outError)) {
+        WinHttpCloseHandle(hSession);
         outPkgBytes.clear();
         return false;
     }
+    WinHttpCloseHandle(hSession);
 
     if (onProgress) {
-        onProgress(78, 100, L"Verifying SHA-256 signature...");
+        onProgress(77, 100, L"Verifying SHA-256 signature...");
     }
 
     std::string actualHex;
@@ -761,22 +1053,180 @@ bool DownloadAndVerifyLatestRelease(std::vector<uint8_t>& outPkgBytes,
         return false;
     }
 
-    if (actualHex != expectedHex) {
+    if (!ConstantTimeHexEqual(actualHex, expectedHex)) {
         outPkgBytes.clear();
         std::wstring expW, actW;
         Utf8ToWide(expectedHex, expW);
         Utf8ToWide(actualHex, actW);
-        outError = L"SHA-256 verification failed for downloaded app package.\nExpected: " +
-                   expW + L"\nActual:   " + actW;
+        outError = L"SHA-256 verification failed for " + pkgName +
+                   L".\nExpected: " + expW + L"\nActual:   " + actW;
         return false;
     }
 
     return true;
 }
 
+bool ValidatePackageArchive(const uint8_t* pkgData,
+                            size_t pkgSize,
+                            std::wstring& outError) {
+    if (!pkgData || pkgSize == 0) {
+        outError = L"Package buffer is empty.";
+        return false;
+    }
+    mz_zip_archive zip{};
+    if (!mz_zip_reader_init_mem(&zip, pkgData, pkgSize, 0)) {
+        outError = L"Downloaded package is corrupt or unreadable.";
+        return false;
+    }
+    const mz_uint numFiles = mz_zip_reader_get_num_files(&zip);
+    if (numFiles == 0) {
+        mz_zip_reader_end(&zip);
+        outError = L"Downloaded package archive contains no entries.";
+        return false;
+    }
+
+    bool hasMainExe = false;
+    bool hasVisionExe = false;
+    for (mz_uint i = 0; i < numFiles; ++i) {
+        mz_zip_archive_file_stat stat{};
+        if (!mz_zip_reader_file_stat(&zip, i, &stat)) {
+            mz_zip_reader_end(&zip);
+            outError = L"Failed reading entry metadata inside package archive.";
+            return false;
+        }
+        std::wstring relPath;
+        if (!NormalizeAndValidateZipEntryPath(stat.m_filename, relPath)) {
+            mz_zip_reader_end(&zip);
+            outError = L"Rejected unsafe path inside package archive.";
+            return false;
+        }
+        if (_wcsicmp(relPath.c_str(), L"ClashOfClanker.exe") == 0) {
+            hasMainExe = true;
+        } else if (_wcsicmp(relPath.c_str(), L"bin\\vision_hook.exe") == 0) {
+            hasVisionExe = true;
+        }
+    }
+    mz_zip_reader_end(&zip);
+
+    if (!hasMainExe || !hasVisionExe) {
+        outError = L"Package is missing required binaries (ClashOfClanker.exe / bin\\vision_hook.exe).";
+        return false;
+    }
+    return true;
+}
+
+bool StopRunningAppInDir(const std::wstring& installDir,
+                         unsigned long targetPid,
+                         std::wstring& outError) {
+    DWORD selfPid = GetCurrentProcessId();
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) {
+        outError = L"Failed enumerating running processes: " + FormatWin32Error(GetLastError());
+        return false;
+    }
+
+    std::vector<DWORD> pids;
+    std::vector<HANDLE> handles;
+
+    PROCESSENTRY32W pe{};
+    pe.dwSize = sizeof(pe);
+    if (Process32FirstW(snap, &pe)) {
+        do {
+            DWORD pid = pe.th32ProcessID;
+            if (pid == 0 || pid == selfPid) {
+                continue;
+            }
+            HANDLE hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE | PROCESS_TERMINATE,
+                                       FALSE, pid);
+            if (!hProc) {
+                continue;
+            }
+
+            std::wstring imgPath(MAX_PATH * 2, L'\0');
+            DWORD len = static_cast<DWORD>(imgPath.size());
+            bool queried = (QueryFullProcessImageNameW(hProc, 0, &imgPath[0], &len) != FALSE);
+            if (queried) {
+                imgPath.resize(len);
+            } else {
+                imgPath.clear();
+            }
+
+            bool match = false;
+            if (!imgPath.empty() && IsPathInsideDir(imgPath, installDir)) {
+                match = true;
+            } else if (targetPid != 0 && pid == targetPid &&
+                       (imgPath.empty() || EndsWithIgnoreCase(imgPath, L"\\ClashOfClanker.exe"))) {
+                match = true;
+            }
+
+            if (match) {
+                pids.push_back(pid);
+                handles.push_back(hProc);
+            } else {
+                CloseHandle(hProc);
+            }
+        } while (Process32NextW(snap, &pe));
+    }
+    CloseHandle(snap);
+
+    if (handles.empty()) {
+        return true;
+    }
+
+    EnumCloseData enumData{&pids};
+    EnumWindows(EnumCloseWindowsProc, reinterpret_cast<LPARAM>(&enumData));
+
+    auto waitAllExited = [&](DWORD timeoutMs) {
+        DWORD startTick = GetTickCount();
+        for (;;) {
+            bool anyAlive = false;
+            for (HANDLE h : handles) {
+                if (WaitForSingleObject(h, 0) != WAIT_OBJECT_0) {
+                    anyAlive = true;
+                    break;
+                }
+            }
+            if (!anyAlive) {
+                return true;
+            }
+            if (GetTickCount() - startTick >= timeoutMs) {
+                return false;
+            }
+            Sleep(100);
+        }
+    };
+
+    if (!waitAllExited(2500)) {
+        for (HANDLE h : handles) {
+            if (WaitForSingleObject(h, 0) != WAIT_OBJECT_0) {
+                TerminateProcess(h, 0);
+            }
+        }
+        waitAllExited(3000);
+    }
+
+    bool allDead = true;
+    for (HANDLE h : handles) {
+        if (WaitForSingleObject(h, 0) != WAIT_OBJECT_0) {
+            allDead = false;
+        }
+        CloseHandle(h);
+    }
+
+    if (!allDead) {
+        outError = L"Clash of Clanker could not be closed automatically. Close it manually and try again.";
+        return false;
+    }
+
+    // Allow kernel handle cleanup / Windows Defender transient locks to clear cleanly.
+    Sleep(200);
+    return true;
+}
+
 bool ExtractPackageToDir(const uint8_t* pkgData,
                          size_t pkgSize,
                          const std::wstring& installDir,
+                         const std::wstring& skipFilePath,
                          const ProgressCallback& onProgress,
                          const std::atomic<bool>* cancelFlag,
                          std::wstring& outError) {
@@ -842,6 +1292,11 @@ bool ExtractPackageToDir(const uint8_t* pkgData,
             continue;
         }
 
+        // Never overwrite the currently running ClashOfClankerSetup.exe binary in-place.
+        if (!skipFilePath.empty() && IsSamePathIgnoreCase(destPath, skipFilePath)) {
+            continue;
+        }
+
         size_t slash = destPath.find_last_of(L"\\/");
         if (slash != std::wstring::npos) {
             if (!EnsureDirectories(destPath.substr(0, slash), outError)) {
@@ -874,9 +1329,9 @@ bool ExtractPackageToDir(const uint8_t* pkgData,
         }
 
         if (onProgress) {
-            uint64_t pct = 80 + ((static_cast<uint64_t>(i) + 1) * 18) / numFiles;
-            if (pct > 98) {
-                pct = 98;
+            uint64_t pct = 80 + ((static_cast<uint64_t>(i) + 1) * 17) / numFiles;
+            if (pct > 97) {
+                pct = 97;
             }
             onProgress(pct, 100, L"Extracting files...");
         }

@@ -11,6 +11,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -67,37 +68,74 @@ void RemoveTree(const std::wstring& path) {
     RemoveDirectoryW(path.c_str());
 }
 
-void TestManifestParsing() {
-    std::wstring ver, url;
-    std::string hex;
+void TestStableVersionAndRedirectParsing() {
+    CHECK(coc_installer::IsStableVersion(L"3.0.3"));
+    CHECK(coc_installer::IsStableVersion(L"0.1.0"));
+    CHECK(coc_installer::IsStableVersion(L"12.345.6789"));
 
-    const std::string valid =
+    CHECK(!coc_installer::IsStableVersion(L""));
+    CHECK(!coc_installer::IsStableVersion(L"3.0"));
+    CHECK(!coc_installer::IsStableVersion(L"3.0.3.0"));
+    CHECK(!coc_installer::IsStableVersion(L"3.0.3-rc.1"));
+    CHECK(!coc_installer::IsStableVersion(L"v3.0.3"));
+    CHECK(!coc_installer::IsStableVersion(L"setup"));
+
+    std::wstring ver;
+    CHECK(coc_installer::ParseLatestTagRedirect(
+        L"https://github.com/parm2006/ClashofClanker/releases/tag/v3.0.3", ver));
+    CHECK(ver == L"3.0.3");
+
+    CHECK(coc_installer::ParseLatestTagRedirect(
+        L"/parm2006/ClashofClanker/releases/tag/v3.0.3?utm_source=test#top", ver));
+    CHECK(ver == L"3.0.3");
+
+    CHECK(!coc_installer::ParseLatestTagRedirect(
+        L"https://github.com/parm2006/ClashofClanker/releases/tag/setup", ver));
+    CHECK(!coc_installer::ParseLatestTagRedirect(
+        L"https://github.com/parm2006/ClashofClanker/releases/tag/v3.0.3-alpha.1", ver));
+    CHECK(!coc_installer::ParseLatestTagRedirect(
+        L"https://evil.example/parm2006/ClashofClanker/releases/tag/v3.0.3", ver));
+    CHECK(!coc_installer::ParseLatestTagRedirect(
+        L"http://github.com/parm2006/ClashofClanker/releases/tag/v3.0.3", ver));
+
+    CHECK(coc_installer::StripLeadingV(L"v3.0.3") == L"3.0.3");
+}
+
+void TestAllowedHosts() {
+    CHECK(coc_installer::IsAllowedHttpsUrl(L"https://github.com/parm2006/ClashofClanker/releases/latest"));
+    CHECK(coc_installer::IsAllowedHttpsUrl(L"https://objects.githubusercontent.com/github-production-release-asset/123"));
+    CHECK(coc_installer::IsAllowedHttpsUrl(L"https://release-assets.githubusercontent.com/github-production-release-asset/123"));
+
+    CHECK(!coc_installer::IsAllowedHttpsUrl(L"http://github.com/parm2006/ClashofClanker"));
+    CHECK(!coc_installer::IsAllowedHttpsUrl(L"https://github.com:8443/parm2006/ClashofClanker"));
+    CHECK(!coc_installer::IsAllowedHttpsUrl(L"https://evil.example/ClashOfClanker-v3.0.3.pkg"));
+    CHECK(!coc_installer::IsAllowedHttpsUrl(L"https://raw.githubusercontent.com/parm2006/ClashofClanker/app-channel/latest.txt"));
+}
+
+void TestSha256SumsParsing() {
+    std::string hex;
+    const std::string sums =
         "\xEF\xBB\xBF"
-        "version=3.0.2\r\n"
-        "url=https://raw.githubusercontent.com/parm2006/ClashofClanker/5de131cd3545b3e1489e9a0f537142ddb709e419/ClashOfClanker.pkg\r\n"
-        "sha256=BBCA4ED203B83A66E19DEA3A757535D178D1A2D4C4E5C0D2DDC8076FDCEB5C03\r\n";
-    CHECK(coc_installer::ParseChannelManifest(valid, ver, url, hex));
-    CHECK(ver == L"3.0.2");
-    CHECK(coc_installer::StripLeadingV(L"v3.0.2") == L"3.0.2");
-    CHECK(url == L"https://raw.githubusercontent.com/parm2006/ClashofClanker/5de131cd3545b3e1489e9a0f537142ddb709e419/ClashOfClanker.pkg");
+        "aaaa1111bbbb2222cccc3333dddd4444eeee5555ffff66660000111122223333  ClashOfClankerSetup.exe\r\n"
+        "BBCA4ED203B83A66E19DEA3A757535D178D1A2D4C4E5C0D2DDC8076FDCEB5C03 *ClashOfClanker-v3.0.3.pkg\r\n";
+
+    CHECK(coc_installer::ParseSha256SumsForFile(sums, L"ClashOfClanker-v3.0.3.pkg", hex));
     CHECK(hex == "bbca4ed203b83a66e19dea3a757535d178d1a2d4c4e5c0d2ddc8076fdceb5c03");
 
-    const std::string untrustedHost =
-        "version=3.0.2\n"
-        "url=https://evil.example/ClashOfClanker.pkg\n"
-        "sha256=bbca4ed203b83a66e19dea3a757535d178d1a2d4c4e5c0d2ddc8076fdceb5c03\n";
-    CHECK(!coc_installer::ParseChannelManifest(untrustedHost, ver, url, hex));
+    CHECK(coc_installer::ParseSha256SumsForFile(sums, L"ClashOfClankerSetup.exe", hex));
+    CHECK(hex == "aaaa1111bbbb2222cccc3333dddd4444eeee5555ffff66660000111122223333");
 
-    const std::string badSha =
-        "version=3.0.2\n"
-        "url=https://raw.githubusercontent.com/parm2006/ClashofClanker/abc/ClashOfClanker.pkg\n"
-        "sha256=abcd\n";
-    CHECK(!coc_installer::ParseChannelManifest(badSha, ver, url, hex));
+    CHECK(!coc_installer::ParseSha256SumsForFile(sums, L"ClashOfClanker-v3.0.2.pkg", hex));
+    CHECK(!coc_installer::ParseSha256SumsForFile(sums, L"clashofclankersetup.exe", hex));
 
-    const std::string missingField =
-        "version=3.0.2\n"
-        "sha256=bbca4ed203b83a66e19dea3a757535d178d1a2d4c4e5c0d2ddc8076fdceb5c03\n";
-    CHECK(!coc_installer::ParseChannelManifest(missingField, ver, url, hex));
+    const std::string ambiguous =
+        "aaaa1111bbbb2222cccc3333dddd4444eeee5555ffff66660000111122223333  ClashOfClanker-v3.0.3.pkg\n"
+        "bbbb1111bbbb2222cccc3333dddd4444eeee5555ffff66660000111122223333  ClashOfClanker-v3.0.3.pkg\n";
+    CHECK(!coc_installer::ParseSha256SumsForFile(ambiguous, L"ClashOfClanker-v3.0.3.pkg", hex));
+
+    const std::string shortHex =
+        "abcd  ClashOfClanker-v3.0.3.pkg\n";
+    CHECK(!coc_installer::ParseSha256SumsForFile(shortHex, L"ClashOfClanker-v3.0.3.pkg", hex));
 }
 
 void TestNistSha256() {
@@ -110,12 +148,22 @@ void TestNistSha256() {
     const char abc[] = "abc";
     CHECK(coc_installer::ComputeSha256Hex(abc, 3, hex, err));
     CHECK(hex == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+
+    CHECK(coc_installer::ConstantTimeHexEqual(
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
+    CHECK(!coc_installer::ConstantTimeHexEqual(
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ae"));
+    CHECK(!coc_installer::ConstantTimeHexEqual("", ""));
 }
 
-void TestZipPathSafety() {
+void TestZipPathSafetyAndBoundaryChecks() {
     std::wstring rel;
     CHECK(coc_installer::NormalizeAndValidateZipEntryPath("ClashOfClanker.exe", rel));
     CHECK(rel == L"ClashOfClanker.exe");
+    CHECK(coc_installer::NormalizeAndValidateZipEntryPath("ClashOfClankerSetup.exe", rel));
+    CHECK(rel == L"ClashOfClankerSetup.exe");
     CHECK(coc_installer::NormalizeAndValidateZipEntryPath("bin/vision_hook.exe", rel));
     CHECK(rel == L"bin\\vision_hook.exe");
     CHECK(coc_installer::NormalizeAndValidateZipEntryPath("OCRimages/cropped images/", rel));
@@ -133,6 +181,52 @@ void TestZipPathSafety() {
     CHECK(coc_installer::IsPreservedUserFile(L"CONFIG.INI"));
     CHECK(!coc_installer::IsPreservedUserFile(L"bin\\config.ini"));
     CHECK(!coc_installer::IsPreservedUserFile(L"ClashOfClanker.exe"));
+
+    CHECK(coc_installer::IsSamePathIgnoreCase(
+        L"C:\\Users\\Test\\ClashOfClanker\\ClashOfClankerSetup.exe",
+        L"c:/users/test/clashofclanker/clashofclankersetup.exe"));
+    CHECK(!coc_installer::IsSamePathIgnoreCase(
+        L"C:\\Users\\Test\\ClashOfClanker\\ClashOfClankerSetup.exe",
+        L"C:\\Users\\Test\\ClashOfClanker\\ClashOfClanker.exe"));
+
+    CHECK(coc_installer::IsPathInsideDir(
+        L"C:\\Apps\\ClashOfClanker\\bin\\adb.exe",
+        L"C:\\Apps\\ClashOfClanker"));
+    CHECK(!coc_installer::IsPathInsideDir(
+        L"C:\\Apps\\ClashOfClanker2\\bin\\adb.exe",
+        L"C:\\Apps\\ClashOfClanker"));
+    CHECK(!coc_installer::IsPathInsideDir(
+        L"C:\\Apps\\ClashOfClanker",
+        L"C:\\Apps\\ClashOfClanker"));
+}
+
+void TestAtomicFileWrite() {
+    wchar_t tempRoot[MAX_PATH]{};
+    DWORD len = GetTempPathW(MAX_PATH, tempRoot);
+    CHECK(len > 0 && len < MAX_PATH);
+    if (len == 0) {
+        return;
+    }
+    std::wstring testFile = std::wstring(tempRoot) + L"coc_check_out_" +
+                            std::to_wstring(GetCurrentProcessId()) + L".txt";
+    DeleteFileW(testFile.c_str());
+
+    std::wstring err;
+    const std::string expected = "ok=1\nversion=3.0.3\n";
+    CHECK(coc_installer::WriteUtf8FileAtomic(testFile, expected, err));
+    CHECK(FileExists(testFile));
+
+    HANDLE h = CreateFileW(testFile.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(h != INVALID_HANDLE_VALUE);
+    if (h != INVALID_HANDLE_VALUE) {
+        char buf[64]{};
+        DWORD readBytes = 0;
+        ReadFile(h, buf, sizeof(buf), &readBytes, nullptr);
+        CloseHandle(h);
+        CHECK(std::string(buf, readBytes) == expected);
+    }
+    DeleteFileW(testFile.c_str());
 }
 
 void TestLiveGitHubDownloadAndExtract() {
@@ -150,7 +244,7 @@ void TestLiveGitHubDownloadAndExtract() {
     std::wstring err;
     CHECK(coc_installer::EnsureDirectories(testDir, err));
 
-    // Seed config.ini to verify upgrade preservation.
+    // Seed config.ini to verify upgrade preservation AND seed ClashOfClankerSetup.exe to verify skipFilePath.
     const std::string sentinel = "sentinel=preserve-me-123\n";
     std::wstring cfgPath = Join(testDir, L"config.ini");
     {
@@ -160,6 +254,19 @@ void TestLiveGitHubDownloadAndExtract() {
         if (h != INVALID_HANDLE_VALUE) {
             DWORD written = 0;
             WriteFile(h, sentinel.data(), static_cast<DWORD>(sentinel.size()), &written, nullptr);
+            CloseHandle(h);
+        }
+    }
+
+    const std::string setupSentinel = "LOCKED_SELF_SENTINEL";
+    std::wstring setupSkipPath = Join(testDir, L"ClashOfClankerSetup.exe");
+    {
+        HANDLE h = CreateFileW(setupSkipPath.c_str(), GENERIC_WRITE, 0, nullptr,
+                               CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        CHECK(h != INVALID_HANDLE_VALUE);
+        if (h != INVALID_HANDLE_VALUE) {
+            DWORD written = 0;
+            WriteFile(h, setupSentinel.data(), static_cast<DWORD>(setupSentinel.size()), &written, nullptr);
             CloseHandle(h);
         }
     }
@@ -175,12 +282,13 @@ void TestLiveGitHubDownloadAndExtract() {
         return;
     }
     CHECK(!pkgBytes.empty());
-    CHECK(!version.empty());
-    std::wprintf(L"Live verified app-channel version=%s, pkgBytes=%zu\n",
+    CHECK(coc_installer::IsStableVersion(version));
+    CHECK(coc_installer::ValidatePackageArchive(pkgBytes.data(), pkgBytes.size(), err));
+    std::wprintf(L"Live verified GitHub release version=%s, pkgBytes=%zu\n",
                  version.c_str(), pkgBytes.size());
 
     bool extOk = coc_installer::ExtractPackageToDir(
-        pkgBytes.data(), pkgBytes.size(), testDir, nullptr, nullptr, err);
+        pkgBytes.data(), pkgBytes.size(), testDir, setupSkipPath, nullptr, nullptr, err);
     CHECK(extOk);
     if (!extOk) {
         std::fwprintf(stderr, L"Extraction error: %s\n", err.c_str());
@@ -194,7 +302,7 @@ void TestLiveGitHubDownloadAndExtract() {
     CHECK(FileExists(Join(testDir, L"pinch_test\\dist\\pinch-target.apk")));
     CHECK(FileExists(Join(testDir, L"LICENSE")));
 
-    // Assert config.ini remained untouched.
+    // Verify config.ini and skipped self-path remained untouched.
     {
         HANDLE h = CreateFileW(cfgPath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -204,8 +312,19 @@ void TestLiveGitHubDownloadAndExtract() {
             DWORD readBytes = 0;
             ReadFile(h, buf, sizeof(buf), &readBytes, nullptr);
             CloseHandle(h);
-            std::string actual(buf, readBytes);
-            CHECK(actual == sentinel);
+            CHECK(std::string(buf, readBytes) == sentinel);
+        }
+    }
+    {
+        HANDLE h = CreateFileW(setupSkipPath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                               OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        CHECK(h != INVALID_HANDLE_VALUE);
+        if (h != INVALID_HANDLE_VALUE) {
+            char buf[64]{};
+            DWORD readBytes = 0;
+            ReadFile(h, buf, sizeof(buf), &readBytes, nullptr);
+            CloseHandle(h);
+            CHECK(std::string(buf, readBytes) == setupSentinel);
         }
     }
 
@@ -214,16 +333,30 @@ void TestLiveGitHubDownloadAndExtract() {
 
 }  // namespace
 
-int main() {
-    TestManifestParsing();
+int main(int argc, char** argv) {
+    bool runLive = false;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--live") == 0) {
+            runLive = true;
+        }
+    }
+
+    TestStableVersionAndRedirectParsing();
+    TestAllowedHosts();
+    TestSha256SumsParsing();
     TestNistSha256();
-    TestZipPathSafety();
-    TestLiveGitHubDownloadAndExtract();
+    TestZipPathSafetyAndBoundaryChecks();
+    TestAtomicFileWrite();
+
+    if (runLive) {
+        TestLiveGitHubDownloadAndExtract();
+    }
 
     if (gFailures != 0) {
         std::fprintf(stderr, "FAILED %d check(s).\n", gFailures);
         return 1;
     }
-    std::printf("PASS: all C++ setup unit and live app-channel verification checks passed.\n");
+    std::printf("PASS: all C++ setup unit checks%s passed.\n",
+                runLive ? " (and live GitHub release checks)" : "");
     return 0;
 }
