@@ -106,6 +106,7 @@ try {
     ExitApp(1)
 }
 '@
+New-Item -ItemType Directory -Force -Path (Join-Path $root 'scratch') | Out-Null
 $path = Join-Path $root 'scratch/habumi-watchdog-isolated.test.ahk'
 [IO.File]::WriteAllText($path, $test)
 $exe = Join-Path $env:LOCALAPPDATA "Programs/AutoHotkey/v2/AutoHotkey64.exe"

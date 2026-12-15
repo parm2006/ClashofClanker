@@ -44,31 +44,24 @@ if (Test-Path $StageDir) { Remove-Item -Recurse -Force $StageDir }
 if (Test-Path $BuildTmp) { Remove-Item -Recurse -Force $BuildTmp }
 New-Item -ItemType Directory -Force -Path $BinDir, $BuildTmp | Out-Null
 
-# 2. Generate custom Windows app icon (.ico) from website/assets/mark.png
+# 2. Generate custom Windows app icon (.ico) from website/assets/mark.png (pure bytes, works in PS 5.1 & pwsh 7)
 $IconPath = Join-Path $BuildTmp "clash_of_clanker.ico"
 $MarkPng = Join-Path $RepoRoot "website\assets\mark.png"
 if (Test-Path $MarkPng) {
     Write-Host "[1/5] Generating Windows app icon from website/assets/mark.png..."
-    Add-Type -AssemblyName System.Drawing
-    $srcImg = [System.Drawing.Image]::FromFile($MarkPng)
-    $bmp = New-Object System.Drawing.Bitmap(64, 64)
-    $g = [System.Drawing.Graphics]::FromImage($bmp)
-    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-    $g.DrawImage($srcImg, 0, 0, 64, 64)
-    $g.Dispose()
-    $srcImg.Dispose()
-    $pngStream = New-Object System.IO.MemoryStream
-    $bmp.Save($pngStream, [System.Drawing.Imaging.ImageFormat]::Png)
-    $pngBytes = $pngStream.ToArray()
-    $pngStream.Dispose()
-    $bmp.Dispose()
+    $pngBytes = [System.IO.File]::ReadAllBytes($MarkPng)
+    # Read PNG IHDR width/height (big-endian uint32 at offsets 16 and 20)
+    $w = ([UInt32]$pngBytes[16] -shl 24) -bor ([UInt32]$pngBytes[17] -shl 16) -bor ([UInt32]$pngBytes[18] -shl 8) -bor $pngBytes[19]
+    $h = ([UInt32]$pngBytes[20] -shl 24) -bor ([UInt32]$pngBytes[21] -shl 16) -bor ([UInt32]$pngBytes[22] -shl 8) -bor $pngBytes[23]
+    $icoW = if ($w -ge 256) { [Byte]0 } else { [Byte]$w }
+    $icoH = if ($h -ge 256) { [Byte]0 } else { [Byte]$h }
     $fs = [System.IO.File]::Open($IconPath, [System.IO.FileMode]::Create)
     $bw = New-Object System.IO.BinaryWriter($fs)
     $bw.Write([UInt16]0)
     $bw.Write([UInt16]1)
     $bw.Write([UInt16]1)
-    $bw.Write([Byte]64)
-    $bw.Write([Byte]64)
+    $bw.Write($icoW)
+    $bw.Write($icoH)
     $bw.Write([Byte]0)
     $bw.Write([Byte]0)
     $bw.Write([UInt16]1)
