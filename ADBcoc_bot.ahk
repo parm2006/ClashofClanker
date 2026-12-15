@@ -1,4 +1,10 @@
 #Requires AutoHotkey v2.0
+;@Ahk2Exe-SetName Clash of Clanker
+;@Ahk2Exe-SetDescription Clash of Clanker — Background ADB Clash of Clans Bot
+;@Ahk2Exe-SetVersion 3.0.1.0
+;@Ahk2Exe-SetCompanyName parm2006
+;@Ahk2Exe-SetCopyright Copyright (C) parm2006 (GNU GPL v3)
+;@Ahk2Exe-SetOrigFilename ClashOfClanker.exe
 #SingleInstance Force
 Persistent(true)
 ; Active production ADB bot.

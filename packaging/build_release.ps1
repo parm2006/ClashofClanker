@@ -2,7 +2,8 @@ param(
     [string]$Version = "dev",
     [switch]$DownloadAdb,
     [switch]$IncludeVisualizer,
-    [switch]$SkipInstaller
+    [switch]$SkipInstaller,
+    [switch]$SkipDefenderScan
 )
 
 $ErrorActionPreference = "Stop"
@@ -110,8 +111,19 @@ if (!(Test-Path $RustVisionExe)) {
     throw "Expected Rust binary missing at $RustVisionExe"
 }
 Copy-Item -Force $RustVisionExe (Join-Path $BinDir "vision_hook.exe")
-$rustKB = [Math]::Round((Get-Item (Join-Path $BinDir "vision_hook.exe")).Length / 1KB, 1)
-Write-Host "      Bundled standalone bin/vision_hook.exe ($rustKB KB)"
+$CopiedVisionExe = Join-Path $BinDir "vision_hook.exe"
+$vb = [System.IO.File]::ReadAllBytes($CopiedVisionExe)
+$peOffset = [BitConverter]::ToInt32($vb, 0x3C)
+$peMagic = [BitConverter]::ToUInt16($vb, $peOffset + 24)
+if ($peMagic -ne 0x20B) {
+    throw "Unexpected PE format (0x$($peMagic.ToString('X'))) in $CopiedVisionExe"
+}
+$dllChars = [BitConverter]::ToUInt16($vb, $peOffset + 24 + 70)
+if (($dllChars -band 0x4000) -eq 0) {
+    throw "bin/vision_hook.exe is missing Control Flow Guard (GuardCF = 0x4000)."
+}
+$rustKB = [Math]::Round((Get-Item $CopiedVisionExe).Length / 1KB, 1)
+Write-Host ("      Bundled standalone bin/vision_hook.exe ({0} KB, GuardCF=0x{1:X4})" -f $rustKB, $dllChars)
 
 # 5. Bundle adb.exe + required Win32 USB DLLs
 Write-Host "[4/5] Bundling ADB runtime..."
@@ -164,6 +176,12 @@ $zipMB = [Math]::Round((Get-Item $ZipPath).Length / 1MB, 2)
 Write-Host "Built portable package: $ZipPath ($zipMB MB)"
 
 # Build single-file Windows Installer (prefers NSIS if installed, else Inno Setup)
+$FileVersion = if ($Version -match '^(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?') {
+    $rev = if ($Matches[4]) { $Matches[4] } else { "0" }
+    "$($Matches[1]).$($Matches[2]).$($Matches[3]).$rev"
+} else {
+    "0.0.0.0"
+}
 if (-not $SkipInstaller) {
     $SetupOut = Join-Path $DistRoot "ClashOfClanker-Setup.exe"
     if (Test-Path $SetupOut) { Remove-Item -Force $SetupOut }
@@ -181,7 +199,7 @@ if (-not $SkipInstaller) {
 
     if ($MakeNsis) {
         Write-Host "Building NSIS single-file installer ClashOfClanker-Setup.exe..."
-        $nsisArgs = @("/DAPP_VERSION=$Version", "/DSTAGE_DIR=$StageDir", "/DOUT_FILE=$SetupOut")
+        $nsisArgs = @("/DAPP_VERSION=$Version", "/DAPP_FILE_VERSION=$FileVersion", "/DSTAGE_DIR=$StageDir", "/DOUT_FILE=$SetupOut")
         if ($IconPath -and (Test-Path $IconPath)) { $nsisArgs += "/DICON_FILE=$IconPath" }
         $nsisArgs += (Join-Path $PSScriptRoot "ClashOfClanker.nsi")
         & $MakeNsis @nsisArgs
@@ -190,12 +208,54 @@ if (-not $SkipInstaller) {
         Write-Host "Built single-file installer: $SetupOut ($setupMB MB)"
     } elseif ($Iscc) {
         Write-Host "Building Inno Setup single-file installer ClashOfClanker-Setup.exe..."
-        & $Iscc "/DAppVersion=$Version" "/DStageDir=$StageDir" "/DOutDir=$DistRoot" (Join-Path $PSScriptRoot "ClashOfClanker.iss")
+        & $Iscc "/DAppVersion=$Version" "/DAppFileVersion=$FileVersion" "/DStageDir=$StageDir" "/DOutDir=$DistRoot" (Join-Path $PSScriptRoot "ClashOfClanker.iss")
         if ($LASTEXITCODE -ne 0 -or !(Test-Path $SetupOut)) { throw "Inno Setup build failed." }
         $setupMB = [Math]::Round((Get-Item $SetupOut).Length / 1MB, 2)
         Write-Host "Built single-file installer: $SetupOut ($setupMB MB)"
     } else {
         Write-Warning "Neither NSIS (makensis.exe) nor Inno Setup (ISCC.exe) found; skipped ClashOfClanker-Setup.exe."
+    }
+}
+
+# Generate SHA256SUMS.txt (UTF-8 without BOM, LF)
+$ChecksumsPath = Join-Path $DistRoot "SHA256SUMS.txt"
+$HashTargets = @()
+if (-not $SkipInstaller) {
+    $CandidateSetup = Join-Path $DistRoot "ClashOfClanker-Setup.exe"
+    if (Test-Path $CandidateSetup) { $HashTargets += $CandidateSetup }
+}
+$HashTargets += $ZipPath
+$SumLines = foreach ($Target in $HashTargets) {
+    $HashHex = (Get-FileHash -Algorithm SHA256 -LiteralPath $Target).Hash.ToLowerInvariant()
+    "$HashHex  $([IO.Path]::GetFileName($Target))"
+}
+$SumText = ($SumLines -join "`n") + "`n"
+[System.IO.File]::WriteAllText($ChecksumsPath, $SumText, [System.Text.UTF8Encoding]::new($false))
+Write-Host "Wrote SHA-256 checksums: $ChecksumsPath"
+
+# Mandatory Windows Defender CLI scan gate
+if (-not $SkipDefenderScan) {
+    $MpCmdRun = Join-Path $env:ProgramFiles "Windows Defender\MpCmdRun.exe"
+    if (Test-Path -LiteralPath $MpCmdRun -PathType Leaf) {
+        Write-Host "[6/6] Running Windows Defender CLI scan (MpCmdRun.exe)..."
+        $ScanTargets = @(
+            (Join-Path $StageDir "ClashOfClanker.exe"),
+            $CopiedVisionExe,
+            $ZipPath
+        )
+        $CandidateSetup = Join-Path $DistRoot "ClashOfClanker-Setup.exe"
+        if (-not $SkipInstaller -and (Test-Path $CandidateSetup)) {
+            $ScanTargets += $CandidateSetup
+        }
+        foreach ($Target in $ScanTargets) {
+            Write-Host "      Scanning $([IO.Path]::GetFileName($Target))..."
+            & $MpCmdRun -Scan -ScanType 3 -File $Target
+            if ($LASTEXITCODE -ne 0) {
+                throw "Windows Defender scan failed for $Target (exit $LASTEXITCODE)."
+            }
+        }
+    } else {
+        Write-Warning "MpCmdRun.exe not found at $MpCmdRun; skipping Defender CLI scan."
     }
 }
 

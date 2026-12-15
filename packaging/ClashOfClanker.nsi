@@ -4,6 +4,9 @@
 !ifndef APP_VERSION
   !define APP_VERSION "0.0.0-dev"
 !endif
+!ifndef APP_FILE_VERSION
+  !define APP_FILE_VERSION "0.0.0.0"
+!endif
 !ifndef STAGE_DIR
   !define STAGE_DIR "..\dist\ClashOfClanker"
 !endif
@@ -18,6 +21,13 @@ InstallDirRegKey HKCU "Software\ClashOfClanker" "InstallDir"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 Unicode True
+VIProductVersion "${APP_FILE_VERSION}"
+VIAddVersionKey "ProductName" "Clash of Clanker"
+VIAddVersionKey "CompanyName" "parm2006"
+VIAddVersionKey "FileDescription" "Clash of Clanker Windows Installer"
+VIAddVersionKey "FileVersion" "${APP_FILE_VERSION}"
+VIAddVersionKey "ProductVersion" "${APP_VERSION}"
+VIAddVersionKey "LegalCopyright" "Copyright (C) parm2006 (GNU GPL v3)"
 
 !ifdef ICON_FILE
   !define MUI_ICON "${ICON_FILE}"

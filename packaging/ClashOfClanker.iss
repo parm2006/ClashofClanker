@@ -1,6 +1,9 @@
 #ifndef AppVersion
   #define AppVersion "0.0.0-dev"
 #endif
+#ifndef AppFileVersion
+  #define AppFileVersion "3.0.1.0"
+#endif
 #ifndef StageDir
   #define StageDir "..\dist\ClashOfClanker"
 #endif
@@ -15,6 +18,12 @@ AppVersion={#AppVersion}
 AppPublisher=parm2006
 AppPublisherURL=https://parm2006.github.io/ClashofClanker/
 AppSupportURL=https://github.com/parm2006/ClashofClanker/issues
+VersionInfoVersion={#AppFileVersion}
+VersionInfoCompany=parm2006
+VersionInfoDescription=Clash of Clanker Windows Installer
+VersionInfoProductName=Clash of Clanker
+VersionInfoProductVersion={#AppVersion}
+VersionInfoCopyright=Copyright (C) parm2006 (GNU GPL v3)
 DefaultDirName={localappdata}\ClashOfClanker
 DefaultGroupName=Clash of Clanker
 PrivilegesRequired=lowest
