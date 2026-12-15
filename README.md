@@ -19,7 +19,7 @@ A free, open-source Windows bot for Clash of Clans that supports the updated gam
 
 No AutoHotkey, Python, Rust, `uv`, or manual `adb.exe` setup is needed.
 
-1. Install Clash of Clans in **Google Play Games Developer Emulator** or **BlueStacks 5** (recommended) and enable ADB. See the [emulator setup guide](docs/Tutorial.md#emulator-targets-and-setup).
+1. Install Clash of Clans in **Google Play Games Developer Emulator** or **BlueStacks 5** (recommended) and enable ADB. See the [emulator setup guide](docs/Tutorial.md#emulator-targets-and-setup) ([Google Play Games guide](https://parm2006.github.io/ClashofClanker/guides/google-play-games/) · [BlueStacks 5 guide](https://parm2006.github.io/ClashofClanker/guides/bluestacks/)).
 2. Download and run **[ClashOfClanker-Setup.exe](https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClanker-Setup.exe)** (~6 MB, per-user installer — no admin prompt) or extract **[ClashOfClanker-Portable.zip](https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClanker-Portable.zip)** from [Releases](https://github.com/parm2006/ClashofClanker/releases/latest).
 3. Open Clash of Clans and launch **Clash of Clanker**. In **Control**, match **Target Window Title** to your emulator window; in **ADB**, choose your emulator and click **Test Connection**.
 4. Run **[Main Calib](docs/Tutorial.md#calibration)** (30 guided steps), review **Farming** and **Settings**, return to your village home screen, and click **Start Bot** (`Ctrl + Shift + F1`).
@@ -28,7 +28,7 @@ No AutoHotkey, Python, Rust, `uv`, or manual `adb.exe` setup is needed.
 
 Developers who want to edit scripts, open the manual click visualizer (`ADBcoc_bot_click_visualizer.ahk`), or build the Windows installer themselves can follow the [source & packaging guide](docs/Tutorial.md#running-or-building-from-source).
 
-[Setup, hotkeys and troubleshooting](docs/Tutorial.md) · [Website](https://parm2006.github.io/ClashofClanker/) · [Report an issue](https://github.com/parm2006/ClashofClanker/issues) · [GPL v3](LICENSE)
+[Website](https://parm2006.github.io/ClashofClanker/) · [Google Play Games guide](https://parm2006.github.io/ClashofClanker/guides/google-play-games/) · [BlueStacks 5 guide](https://parm2006.github.io/ClashofClanker/guides/bluestacks/) · [MyBot alternative comparison](https://parm2006.github.io/ClashofClanker/guides/mybot-alternative/) · [Auto-farm & upgrades guide](https://parm2006.github.io/ClashofClanker/guides/auto-farm-upgrades/) · [Setup, hotkeys and troubleshooting](docs/Tutorial.md) · [Report an issue](https://github.com/parm2006/ClashofClanker/issues) · [GPL v3](LICENSE)
 
 
 **Botting violates Supercell’s Terms of Service and can lead to a temporary suspension or permanent ban.**

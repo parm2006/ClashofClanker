@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Free MyBot Alternative for Clash of Clans — Clash of Clanker</title>
+  <meta name="description" content="Looking for a free MyBot.run alternative that works on the updated Clash of Clans UI? Compare Clash of Clanker’s background ADB bot, Rust OCR, and honest limits.">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+  <meta name="theme-color" content="#f8f7ef">
+
+  <link rel="canonical" href="https://parm2006.github.io/ClashofClanker/guides/mybot-alternative/">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Clash of Clanker">
+  <meta property="og:title" content="Free MyBot Alternative for Clash of Clans — Clash of Clanker">
+  <meta property="og:description" content="Looking for a free MyBot.run alternative that works on the updated Clash of Clans UI? Compare Clash of Clanker’s background ADB bot, Rust OCR, and honest limits.">
+  <meta property="og:url" content="https://parm2006.github.io/ClashofClanker/guides/mybot-alternative/">
+  <meta property="og:image" content="https://parm2006.github.io/ClashofClanker/assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Free MyBot Alternative for Clash of Clans — Clash of Clanker">
+  <meta name="twitter:description" content="Compare Clash of Clanker vs. MyBot.run and paid Clash of Clans bots: updated UI support, 100% background ADB, native Rust OCR, and open-source GPLv3 code.">
+  <meta name="twitter:image" content="https://parm2006.github.io/ClashofClanker/assets/og-image.png">
+  <link rel="icon" href="../../assets/mark.png" type="image/png">
+  <link rel="apple-touch-icon" href="../../assets/mark.png">
+  <link rel="stylesheet" href="../../style.css">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "Home",
+              "item": "https://parm2006.github.io/ClashofClanker/"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "Free MyBot Alternative",
+              "item": "https://parm2006.github.io/ClashofClanker/guides/mybot-alternative/"
+            }
+          ]
+        },
+        {
+          "@type": "Article",
+          "headline": "Free MyBot Alternative for the Updated Clash of Clans UI",
+          "description": "Compare Clash of Clanker against legacy MyBot forks and paid key-system Clash of Clans bots, including architecture, transparency, and current limitations.",
+          "datePublished": "2026-12-15",
+          "dateModified": "2026-12-15",
+          "author": {
+            "@type": "Person",
+            "name": "parm2006",
+            "url": "https://github.com/parm2006"
+          },
+          "image": "https://parm2006.github.io/ClashofClanker/assets/og-image.png",
+          "mainEntityOfPage": "https://parm2006.github.io/ClashofClanker/guides/mybot-alternative/"
+        },
+        {
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "Why do older MyBot.run forks break after Clash of Clans UI updates?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Legacy bots hardcode older screen coordinates, troop training icons, and legacy upgrade menus. When Supercell changes buttons, army flows, or matchmaking banners, unmaintained forks miss clicks or misread loot. Clash of Clanker pairs guided user calibration with an updated native Rust OCR pipeline."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Is there any key system, daily time cap, or paid tier?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "No. Clash of Clanker is licensed under GNU GPLv3 with zero key systems, zero subscriptions, and no locked features. Every automated capability is available in the free ~6 MB release."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "What does Clash of Clanker NOT support yet compared to full legacy bots?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Clash of Clanker controls one emulator at a time, currently supports Main Village farming/upgrades while Builder Base awaits its new-UI rework, leaves pet/workshop upgrades unfinished, and uses 4-line sweep deployment (best with Mass Dragons) rather than smart base-edge building targeting."
+              }
+            }
+          ]
+        }
+      ]
+    }
+  </script>
+  <script src="../../site.js" defer></script>
+</head>
+<body id="top">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <a class="brand" href="../../">
+        <img src="../../assets/mark.png" width="34" height="34" decoding="async" alt="">
+        <span>Clash of Clanker</span>
+      </a>
+      <nav aria-label="Main">
+        <a class="nav-section" href="../../#automation">Automation</a>
+        <a class="nav-section" href="../../#setup">Setup</a>
+        <a class="nav-section" href="../../#guides">Guides</a>
+        <a class="nav-section" href="../../#faq">FAQ</a>
+        <a class="nav-source" href="https://github.com/parm2006/ClashofClanker">GitHub <span aria-hidden="true">&#8599;</span></a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="guide-hero">
+      <div class="wrap">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="../../">Home</a>
+          <span aria-hidden="true">/</span>
+          <span aria-current="page">Free MyBot Alternative</span>
+        </nav>
+        <h1>Free MyBot.run Alternative for the Updated Clash of Clans UI</h1>
+        <p class="intro-detail">Why Clash of Clanker replaces aging MyBot forks and paywalled key-system macros with a ~6&nbsp;MB open-source Windows app built around background ADB and native Rust vision.</p>
+        <div class="guide-meta">
+          <span>License: GNU GPLv3 (Free)</span>
+          <span>Engine: Compiled AHK v2 + Native Rust OCR</span>
+          <span>Updated: December 15, 2026</span>
+        </div>
+        <div class="download-actions">
+          <a class="button step-download" href="https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClanker-Setup.exe">Download ClashOfClanker-Setup.exe <span aria-hidden="true">&#8595;</span></a>
+          <a class="alt-download" href="https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClanker-Portable.zip">Portable ZIP</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="wrap guide-content">
+      <aside class="risk" aria-labelledby="risk-title">
+        <span class="risk-icon" aria-hidden="true">!</span>
+        <div>
+          <h2 id="risk-title">Account ban risk notice</h2>
+          <p>Even with open-source background ADB tools, automated play violates <a href="https://supercell.com/en/terms-of-service/">Supercell’s Terms of Service</a> and risks account suspension or permanent bans.</p>
+        </div>
+      </aside>
+
+      <section class="guide-section">
+        <h2>Side-by-side comparison</h2>
+        <p>Players searching for a working MyBot alternative usually hit two brick walls: old GitHub forks that break on the updated Clash of Clans UI, or closed-source paid bots hiding behind Linkvertise keys and monthly subscriptions.</p>
+        <div class="table-wrap">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th scope="col">Category</th>
+                <th scope="col" class="col-clanker">Clash of Clanker (v3.0)</th>
+                <th scope="col">Legacy Bots (MyBot.run &amp; forks)</th>
+                <th scope="col">Paid / Key-System Bots</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Cost &amp; license</th>
+                <td class="col-clanker">100% free (GNU GPLv3), zero key links</td>
+                <td>Free, often fragmented across community patches</td>
+                <td>Monthly subscription, ad-gate keys, or trial caps</td>
+              </tr>
+              <tr>
+                <th scope="row">Updated Clash UI</th>
+                <td class="col-clanker">Actively updated for Main Village</td>
+                <td>Frequently broken by UI/training updates</td>
+                <td>Depends on vendor update speed</td>
+              </tr>
+              <tr>
+                <th scope="row">Background execution</th>
+                <td class="col-clanker">100% ADB background capture &amp; taps</td>
+                <td>Varies by emulator &amp; Win32 handle mode</td>
+                <td>Varies</td>
+              </tr>
+              <tr>
+                <th scope="row">Vision runtime</th>
+                <td class="col-clanker">Native Rust binary (<code>vision_hook.exe</code>, ~1&nbsp;MB)</td>
+                <td>AutoHotkey / legacy DLL image search</td>
+                <td>Closed-source binaries</td>
+              </tr>
+              <tr>
+                <th scope="row">Emulators</th>
+                <td class="col-clanker">Google Play Games Dev Emulator &amp; BlueStacks 5 (+ Habumi fallback)</td>
+                <td>Older BlueStacks, MEmu, or Nox builds</td>
+                <td>Varies</td>
+              </tr>
+              <tr>
+                <th scope="row">Upgrade automation</th>
+                <td class="col-clanker">Recommended Upgrades drawer + Hero skip filter + Walls</td>
+                <td>Manual priority queues</td>
+                <td>Often paywalled</td>
+              </tr>
+              <tr>
+                <th scope="row">Supply-chain trust</th>
+                <td class="col-clanker">Public source + GitHub Actions CI + SHA256</td>
+                <td>Open source</td>
+                <td>Closed source / obfuscated</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="guide-section">
+        <h2>Open-source transparency &amp; how it works safely</h2>
+        <p>Many third-party Clash bots ask you to disable antivirus software or download obfuscated installers from file lockers. Clash of Clanker avoids that entirely:</p>
+        <ul>
+          <li><strong>No memory injection or game file edits:</strong> Every frame read is captured via standard Android Debug Bridge (<code>adb.exe</code>) and every attack/upgrade click is sent as an Android touch event.</li>
+          <li><strong>Zero Python/OpenCV bloat:</strong> Version 3.0 rewrote image/OCR hooks into a standalone native Rust engine (<code>bin/vision_hook.exe</code>), keeping the full Windows installer around ~6&nbsp;MB.</li>
+          <li><strong>Public CI builds:</strong> Official installers and portable ZIPs are built directly inside <a href="https://github.com/parm2006/ClashofClanker/releases/latest">GitHub Releases</a> via public GitHub Actions workflows with SHA256 checksums.</li>
+        </ul>
+      </section>
+
+      <section class="guide-section">
+        <h2>Honest limitations right now</h2>
+        <p>Rather than hiding missing features behind vague marketing, here is exactly where Clash of Clanker currently stands:</p>
+        <ul>
+          <li><strong>Builder Base is queued for update:</strong> Builder Base automation is paused until reworked for the latest Clash of Clans interface; Main Village farming is the active loop.</li>
+          <li><strong>4-line sweep deployment:</strong> Deployment sweeps along your four calibrated perimeter lines rather than AI edge-detection around red no-deploy tiles. Any army works, though spam armies like <strong>Mass Dragons</strong> give the best consistency.</li>
+          <li><strong>One emulator at a time:</strong> Multi-instance simultaneous farming is not supported.</li>
+          <li><strong>Pet &amp; workshop upgrades:</strong> Hero-protected Recommended Upgrades cover builders, lab, and optional walls; pet and workshop paths remain unfinished.</li>
+        </ul>
+      </section>
+
+      <section class="guide-section">
+        <h2>Common questions</h2>
+        <div class="faq-list">
+          <details open>
+            <summary>Why do older MyBot.run forks break after Clash of Clans UI updates?</summary>
+            <p>Legacy bots hardcode older screen coordinates, troop training icons, and legacy upgrade menus. When Supercell changes buttons, army flows, or matchmaking banners, unmaintained forks miss clicks or misread loot. Clash of Clanker pairs guided user calibration with an updated native Rust OCR pipeline.</p>
+          </details>
+          <details>
+            <summary>Is there any key system, daily time cap, or paid tier?</summary>
+            <p>No. Clash of Clanker is licensed under GNU GPLv3 with zero key systems, zero subscriptions, and no locked features. Every automated capability is available in the free ~6&nbsp;MB release.</p>
+          </details>
+          <details>
+            <summary>What does Clash of Clanker NOT support yet compared to full legacy bots?</summary>
+            <p>Clash of Clanker controls one emulator at a time, currently supports Main Village farming/upgrades while Builder Base awaits its new-UI rework, leaves pet/workshop upgrades unfinished, and uses 4-line sweep deployment (best with Mass Dragons) rather than smart base-edge building targeting.</p>
+          </details>
+        </div>
+      </section>
+
+      <aside class="guide-cta">
+        <h2>Try Clash of Clanker free on Windows</h2>
+        <p>Pick your preferred emulator and follow the guided 30-step calibration to start background Main Village farming in under 10 minutes.</p>
+        <div class="download-actions">
+          <a class="button step-download" href="https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClanker-Setup.exe">Download Installer (.exe) <span aria-hidden="true">&#8595;</span></a>
+          <a class="alt-download" href="../google-play-games/">Google Play Games guide <span aria-hidden="true">&#8599;</span></a>
+          <a class="alt-download" href="../bluestacks/">BlueStacks 5 guide <span aria-hidden="true">&#8599;</span></a>
+        </div>
+      </aside>
+    </div>
+
+    <section class="wrap guide-related">
+      <h2>Related setup guides</h2>
+      <div class="guide-grid">
+        <article class="guide-card">
+          <span class="guide-kicker">Strategy &amp; Settings</span>
+          <h3>Loot Search, Mass Dragons &amp; Hero-Safe Upgrades</h3>
+          <p>How Gold/Elixir minimums, 4-line deployment spacing, and Recommended Upgrades work together.</p>
+          <a href="../auto-farm-upgrades/">Configure auto-farm and upgrades <span aria-hidden="true">&#8599;</span></a>
+        </article>
+        <article class="guide-card">
+          <span class="guide-kicker">Emulator Guide</span>
+          <h3>BlueStacks 5 Background ADB Setup</h3>
+          <p>Enable Android Debug Bridge on <code>127.0.0.1:5555</code> and keep your mouse free while farming.</p>
+          <a href="../bluestacks/">Read the BlueStacks 5 ADB guide <span aria-hidden="true">&#8599;</span></a>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <div>
+        <h2>Support Clash of Clanker</h2>
+        <p>It’s free, with no paid features or subscriptions. A GitHub star or follow helps others find the project.</p>
+        <p>An independent project by <a href="https://github.com/parm2006">parm2006</a>. Unaffiliated with Supercell.</p>
+      </div>
+      <nav aria-label="Project links">
+        <a href="../../">Home</a>
+        <a href="../google-play-games/">Play Games Guide</a>
+        <a href="../bluestacks/">BlueStacks 5 Guide</a>
+        <a href="../auto-farm-upgrades/">Auto-Farm Guide</a>
+        <a href="https://github.com/parm2006/ClashofClanker">Star on GitHub <span aria-hidden="true">&#8599;</span></a>
+        <a href="https://github.com/parm2006/ClashofClanker/issues">Report an issue <span aria-hidden="true">&#8599;</span></a>
+        <a href="https://github.com/parm2006/ClashofClanker/blob/HEAD/LICENSE">GNU GPL v3 <span aria-hidden="true">&#8599;</span></a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

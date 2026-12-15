@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clash of Clans Bot for Google Play Games — Clash of Clanker</title>
+  <meta name="description" content="Run a free Clash of Clans auto-farm bot in the background on Google Play Games Developer Emulator via ADB (localhost:6520). Step-by-step Windows setup guide.">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+  <meta name="theme-color" content="#f8f7ef">
+
+  <link rel="canonical" href="https://parm2006.github.io/ClashofClanker/guides/google-play-games/">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Clash of Clanker">
+  <meta property="og:title" content="Clash of Clans Bot for Google Play Games — Clash of Clanker">
+  <meta property="og:description" content="Run a free Clash of Clans auto-farm bot in the background on Google Play Games Developer Emulator via ADB (localhost:6520). Step-by-step Windows setup guide.">
+  <meta property="og:url" content="https://parm2006.github.io/ClashofClanker/guides/google-play-games/">
+  <meta property="og:image" content="https://parm2006.github.io/ClashofClanker/assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Clash of Clans Bot for Google Play Games — Clash of Clanker">
+  <meta name="twitter:description" content="Step-by-step Windows setup for running Clash of Clanker in 100% background ADB mode on Google Play Games Developer Emulator (localhost:6520).">
+  <meta name="twitter:image" content="https://parm2006.github.io/ClashofClanker/assets/og-image.png">
+  <link rel="icon" href="../../assets/mark.png" type="image/png">
+  <link rel="apple-touch-icon" href="../../assets/mark.png">
+  <link rel="stylesheet" href="../../style.css">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "Home",
+              "item": "https://parm2006.github.io/ClashofClanker/"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "Google Play Games Setup",
+              "item": "https://parm2006.github.io/ClashofClanker/guides/google-play-games/"
+            }
+          ]
+        },
+        {
+          "@type": "HowTo",
+          "name": "How to run Clash of Clanker on Google Play Games Developer Emulator",
+          "description": "Enable virtualization, install Google Play Games Developer Emulator, connect ADB on localhost:6520, and calibrate Clash of Clanker on Windows.",
+          "totalTime": "PT10M",
+          "tool": [
+            { "@type": "HowToTool", "name": "Google Play Games Developer Emulator" },
+            { "@type": "HowToTool", "name": "ClashOfClanker-Setup.exe (~6 MB)" }
+          ],
+          "step": [
+            {
+              "@type": "HowToStep",
+              "name": "Enable hardware virtualization on Windows",
+              "text": "Turn on CPU virtualization in BIOS and Windows Hypervisor Platform / Virtual Machine Platform before launching the Developer Emulator."
+            },
+            {
+              "@type": "HowToStep",
+              "name": "Install Google Play Games Developer Emulator (not the consumer app)",
+              "text": "Download Google Play Games Developer Emulator from developer.android.com/games/playgames/emulator. The regular consumer Google Play Games desktop app is unsupported because it locks down ADB."
+            },
+            {
+              "@type": "HowToStep",
+              "name": "Install Clash of Clans and approve ADB debugging",
+              "text": "Sign in to Play Store inside the Developer Emulator, install Clash of Clans, and allow USB/ADB debugging if prompted."
+            },
+            {
+              "@type": "HowToStep",
+              "name": "Connect localhost:6520 in Clash of Clanker",
+              "text": "Install ClashOfClanker-Setup.exe, match Target Window Title in Control to your emulator window, select Google Play Games Developer Emulator in the ADB tab (localhost:6520), and click Test Connection."
+            },
+            {
+              "@type": "HowToStep",
+              "name": "Run 30-step Main Calib",
+              "text": "Keep the emulator visible on your desktop, run Main Calib (Ctrl + Shift + Alt + F1) in the Calib tab, and mark your viewport corners, thresholds, and deployment lines."
+            }
+          ]
+        },
+        {
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "Why do I need Google Play Games Developer Emulator instead of the regular Play Games app?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "The regular consumer Google Play Games app on PC does not expose an ADB server for third-party background capture and taps. Google Play Games Developer Emulator ships with ADB enabled natively at localhost:6520."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Does the bot run behind other windows on Google Play Games?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Yes. Once calibration is complete, Clash of Clanker sends screenshots and taps directly through ADB at localhost:6520. You can place other apps in front of the emulator or put it on another Windows virtual desktop, as long as Clash of Clans stays in the foreground inside Android."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "What if my PC or Windows on ARM laptop cannot run Google Play Games Developer Emulator?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Try BlueStacks 5 (ADB port 127.0.0.1:5555) first if your x64 PC cannot run Google Play Games Developer Emulator. On Windows on ARM laptops where neither is supported, use the Habumi fallback emulator at 127.0.0.1:15555."
+              }
+            }
+          ]
+        }
+      ]
+    }
+  </script>
+  <script src="../../site.js" defer></script>
+</head>
+<body id="top">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <a class="brand" href="../../">
+        <img src="../../assets/mark.png" width="34" height="34" decoding="async" alt="">
+        <span>Clash of Clanker</span>
+      </a>
+      <nav aria-label="Main">
+        <a class="nav-section" href="../../#automation">Automation</a>
+        <a class="nav-section" href="../../#setup">Setup</a>
+        <a class="nav-section" href="../../#guides">Guides</a>
+        <a class="nav-section" href="../../#faq">FAQ</a>
+        <a class="nav-source" href="https://github.com/parm2006/ClashofClanker">GitHub <span aria-hidden="true">&#8599;</span></a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="guide-hero">
+      <div class="wrap">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="../../">Home</a>
+          <span aria-hidden="true">/</span>
+          <span aria-current="page">Google Play Games Setup</span>
+        </nav>
+        <h1>Clash of Clans Bot for Google Play Games Developer Emulator</h1>
+        <p class="intro-detail">Run Clash of Clanker 100% in the background via native ADB on <code>localhost:6520</code>—no mouse hijacking, no Python runtime, and no third-party bloatware.</p>
+        <div class="guide-meta">
+          <span>Target ADB serial: <code>localhost:6520</code> (fixed)</span>
+          <span>OS: Windows 10 / 11 (64-bit)</span>
+          <span>Installer size: ~6 MB</span>
+        </div>
+        <div class="download-actions">
+          <a class="button step-download" href="https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClanker-Setup.exe">Download ClashOfClanker-Setup.exe <span aria-hidden="true">&#8595;</span></a>
+          <a class="alt-download" href="https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClanker-Portable.zip">Portable ZIP</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="wrap guide-content">
+      <aside class="risk" aria-labelledby="risk-title">
+        <span class="risk-icon" aria-hidden="true">!</span>
+        <div>
+          <h2 id="risk-title">Account ban risk notice</h2>
+          <p>Automated play violates <a href="https://supercell.com/en/terms-of-service/">Supercell’s Terms of Service</a> and can result in temporary suspension or permanent account bans, even over Google Play Games Developer Emulator. Use at your own risk.</p>
+        </div>
+      </aside>
+
+      <section class="guide-section">
+        <h2>Why Google Play Games Developer Emulator is supported (and the regular app isn’t)</h2>
+        <p>Google distributes two completely different Windows builds of Play Games:</p>
+        <ul>
+          <li><strong>Google Play Games Developer Emulator (Supported):</strong> Built specifically for Android game testing, with native Android Debug Bridge (ADB) exposed on <code>localhost:6520</code>. This lets Clash of Clanker read frames and send taps purely in the background.</li>
+          <li><strong>Regular consumer Google Play Games app (Unsupported):</strong> Locks down ADB access and disables developer debugging. Background ADB capture cannot connect to it.</li>
+        </ul>
+        <div class="callout">
+          <strong>Prefer BlueStacks 5 or on an ARM laptop?</strong> See our <a href="../bluestacks/">BlueStacks 5 ADB setup guide</a> (default <code>127.0.0.1:5555</code>), or use <a href="https://github.com/Goribesh/Habumi">Habumi</a> (<code>127.0.0.1:15555</code>) strictly as a fallback on Windows on ARM PCs where neither Google Play Games Developer Emulator nor BlueStacks 5 can run.
+        </div>
+      </section>
+
+      <section class="guide-section">
+        <h2>Step-by-step setup on Windows</h2>
+        <ol class="setup-steps" role="list">
+          <li>
+            <div>
+              <h3>Enable hardware virtualization on Windows</h3>
+              <p>Confirm CPU virtualization (Intel VT-x / AMD-V) is enabled in BIOS and Windows Hypervisor Platform / Virtual Machine Platform is turned on so the Android hypervisor starts cleanly.</p>
+            </div>
+          </li>
+          <li>
+            <div>
+              <h3>Install Google Play Games Developer Emulator</h3>
+              <p>Download it from the official <a href="https://developer.android.com/games/playgames/emulator">Android Developers Play Games Emulator page</a> (not the consumer PC download). Launch it and sign in with your Google account.</p>
+            </div>
+          </li>
+          <li>
+            <div>
+              <h3>Install Clash of Clans and allow ADB debugging</h3>
+              <p>Install Clash of Clans from the Play Store inside the Developer Emulator and approve any ADB debugging prompt if one appears on screen.</p>
+            </div>
+          </li>
+          <li>
+            <div>
+              <h3>Connect localhost:6520 in Clash of Clanker</h3>
+              <p>Install <a href="https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClanker-Setup.exe">ClashOfClanker-Setup.exe</a> (~6&nbsp;MB, bundles controller, Rust vision engine, and <code>adb.exe</code>). In <strong>Control</strong>, match <strong>Target Window Title</strong> to your emulator window. In the <strong>ADB</strong> tab, select <strong>Google Play Games Developer Emulator</strong> (serial <code>localhost:6520</code>) and click <strong>Test Connection</strong>.</p>
+            </div>
+          </li>
+          <li>
+            <div>
+              <h3>Run the 30-step Main Calib</h3>
+              <p>Keep the Developer Emulator visible on your active desktop, open <strong>Calib</strong>, and click <strong>Main Calib</strong> (<kbd>Ctrl + Shift + Alt + F1</kbd>). Follow each prompt, mark top-left and bottom-right of the Android viewport only (excluding window borders), record your storage thresholds and four deployment lines, and press <kbd>Enter</kbd> after marking collectors.</p>
+            </div>
+          </li>
+        </ol>
+
+        <h3>Optional ADB sanity check</h3>
+        <p>Clash of Clanker handles ADB automatically via its bundled <code>adb.exe</code>. If you want to verify the Developer Emulator port yourself from a terminal where ADB is installed:</p>
+        <div class="command">
+          <code>adb connect localhost:6520</code>
+          <button type="button" class="copy" hidden>Copy</button>
+        </div>
+        <span class="copy-status" aria-live="polite"></span>
+      </section>
+
+      <section class="guide-section">
+        <h2>Common questions for Google Play Games</h2>
+        <div class="faq-list">
+          <details open>
+            <summary>Why do I need Google Play Games Developer Emulator instead of the regular Play Games app?</summary>
+            <p>The regular consumer Google Play Games app on PC does not expose an ADB server for third-party background capture and taps. Google Play Games Developer Emulator ships with ADB enabled natively at <code>localhost:6520</code>.</p>
+          </details>
+          <details>
+            <summary>Does the bot run behind other windows on Google Play Games?</summary>
+            <p>Yes. Once calibration is complete, Clash of Clanker sends screenshots and taps directly through ADB at <code>localhost:6520</code>. You can place other apps in front of the emulator or put it on another Windows virtual desktop, as long as Clash of Clans stays in the foreground inside Android.</p>
+          </details>
+          <details>
+            <summary>What if my PC or Windows on ARM laptop cannot run Google Play Games Developer Emulator?</summary>
+            <p>Try <a href="../bluestacks/">BlueStacks 5</a> (<code>127.0.0.1:5555</code>) first if your x64 PC cannot run Google Play Games Developer Emulator. On Windows on ARM laptops where neither is supported, use the <a href="https://github.com/Goribesh/Habumi">Habumi</a> fallback emulator at <code>127.0.0.1:15555</code> (includes an automatic crash watchdog in Clash of Clanker).</p>
+          </details>
+        </div>
+      </section>
+
+      <aside class="guide-cta">
+        <h2>Ready to calibrate your Main Village?</h2>
+        <p>Download the self-contained ~6&nbsp;MB Windows installer, verify <code>localhost:6520</code> in the ADB tab, and configure your farming thresholds.</p>
+        <div class="download-actions">
+          <a class="button step-download" href="https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClanker-Setup.exe">Download Installer (.exe) <span aria-hidden="true">&#8595;</span></a>
+          <a class="alt-download" href="../auto-farm-upgrades/">Configure loot search &amp; upgrades <span aria-hidden="true">&#8599;</span></a>
+        </div>
+      </aside>
+    </div>
+
+    <section class="wrap guide-related">
+      <h2>More Clash of Clanker guides</h2>
+      <div class="guide-grid">
+        <article class="guide-card">
+          <span class="guide-kicker">Emulator Guide</span>
+          <h3>BlueStacks 5 Background ADB Setup</h3>
+          <p>Turn on Android Debug Bridge in BlueStacks 5 Settings and calibrate cleanly without sidebar offsets.</p>
+          <a href="../bluestacks/">Read the BlueStacks 5 ADB guide <span aria-hidden="true">&#8599;</span></a>
+        </article>
+        <article class="guide-card">
+          <span class="guide-kicker">Comparison</span>
+          <h3>Free MyBot.run Alternative Comparison</h3>
+          <p>See how Clash of Clanker compares to legacy MyBot forks and paid key-system bots on the updated UI.</p>
+          <a href="../mybot-alternative/">Compare Clash of Clanker vs. MyBot <span aria-hidden="true">&#8599;</span></a>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <div>
+        <h2>Support Clash of Clanker</h2>
+        <p>It’s free, with no paid features or subscriptions. A GitHub star or follow helps others find the project.</p>
+        <p>An independent project by <a href="https://github.com/parm2006">parm2006</a>. Unaffiliated with Supercell.</p>
+      </div>
+      <nav aria-label="Project links">
+        <a href="../../">Home</a>
+        <a href="../bluestacks/">BlueStacks 5 Guide</a>
+        <a href="../mybot-alternative/">MyBot Alternative</a>
+        <a href="../auto-farm-upgrades/">Auto-Farm Guide</a>
+        <a href="https://github.com/parm2006/ClashofClanker">Star on GitHub <span aria-hidden="true">&#8599;</span></a>
+        <a href="https://github.com/parm2006/ClashofClanker/issues">Report an issue <span aria-hidden="true">&#8599;</span></a>
+        <a href="https://github.com/parm2006/ClashofClanker/blob/HEAD/LICENSE">GNU GPL v3 <span aria-hidden="true">&#8599;</span></a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

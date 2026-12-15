@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BlueStacks 5 Clash of Clans Bot Setup — Clash of Clanker</title>
+  <meta name="description" content="Set up Clash of Clanker on BlueStacks 5 with background ADB (127.0.0.1:5555). Free open-source Clash of Clans auto-farm &amp; upgrade bot for Windows.">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+  <meta name="theme-color" content="#f8f7ef">
+
+  <link rel="canonical" href="https://parm2006.github.io/ClashofClanker/guides/bluestacks/">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Clash of Clanker">
+  <meta property="og:title" content="BlueStacks 5 Clash of Clans Bot Setup — Clash of Clanker">
+  <meta property="og:description" content="Set up Clash of Clanker on BlueStacks 5 with background ADB (127.0.0.1:5555). Free open-source Clash of Clans auto-farm &amp; upgrade bot for Windows.">
+  <meta property="og:url" content="https://parm2006.github.io/ClashofClanker/guides/bluestacks/">
+  <meta property="og:image" content="https://parm2006.github.io/ClashofClanker/assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="BlueStacks 5 Clash of Clans Bot Setup — Clash of Clanker">
+  <meta name="twitter:description" content="How to enable ADB in BlueStacks 5 (127.0.0.1:5555) and run Clash of Clanker completely in the background on Windows.">
+  <meta name="twitter:image" content="https://parm2006.github.io/ClashofClanker/assets/og-image.png">
+  <link rel="icon" href="../../assets/mark.png" type="image/png">
+  <link rel="apple-touch-icon" href="../../assets/mark.png">
+  <link rel="stylesheet" href="../../style.css">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "Home",
+              "item": "https://parm2006.github.io/ClashofClanker/"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "BlueStacks 5 Setup",
+              "item": "https://parm2006.github.io/ClashofClanker/guides/bluestacks/"
+            }
+          ]
+        },
+        {
+          "@type": "HowTo",
+          "name": "How to set up Clash of Clanker on BlueStacks 5",
+          "description": "Enable Android Debug Bridge in BlueStacks 5, verify the local instance port (127.0.0.1:5555), install Clash of Clanker, and calibrate the Android viewport.",
+          "totalTime": "PT10M",
+          "tool": [
+            { "@type": "HowToTool", "name": "BlueStacks 5" },
+            { "@type": "HowToTool", "name": "ClashOfClanker-Setup.exe (~6 MB)" }
+          ],
+          "step": [
+            {
+              "@type": "HowToStep",
+              "name": "Enable Android Debug Bridge in BlueStacks 5",
+              "text": "Open BlueStacks Settings, go to Advanced, toggle Android Debug Bridge (ADB) on, and click Save changes."
+            },
+            {
+              "@type": "HowToStep",
+              "name": "Note your BlueStacks ADB port",
+              "text": "BlueStacks displays the instance serial under the ADB toggle—usually 127.0.0.1:5555 on your first instance, or a nearby port like 5565 on cloned instances."
+            },
+            {
+              "@type": "HowToStep",
+              "name": "Install Clash of Clanker",
+              "text": "Download and run ClashOfClanker-Setup.exe (~6 MB). No Python, AutoHotkey, Rust, or manual adb.exe setup is needed."
+            },
+            {
+              "@type": "HowToStep",
+              "name": "Match Target Window Title and Test Connection",
+              "text": "In the Control tab, match Target Window Title to your BlueStacks window (for example BlueStacks App Player). In the ADB tab, select BlueStacks, verify the serial, and click Test Connection."
+            },
+            {
+              "@type": "HowToStep",
+              "name": "Calibrate the Android viewport excluding sidebars",
+              "text": "Keep BlueStacks visible and run Main Calib (Ctrl + Shift + Alt + F1). Mark top-left and bottom-right strictly inside the Android game canvas, excluding BlueStacks top bars and side toolbars."
+            }
+          ]
+        },
+        {
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "Do I need to recalibrate if I move the BlueStacks 5 window?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "No. Moving the BlueStacks window on your desktop does not require recalibrating because runtime actions go over ADB inside Android coordinates. Only recalibrate if you switch emulators, change Android resolution/aspect ratio, toggle BlueStacks sidebars in a way that shifts the calibrated canvas, or move collectors in your village."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "What if my BlueStacks 5 ADB port is not 127.0.0.1:5555?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "BlueStacks assigns a different local port (such as 5565 or 5575) when you create secondary Multi-Instance Manager profiles. Copy the exact IP:port shown in BlueStacks Settings -> Advanced into Clash of Clanker's ADB serial field and click Test Connection."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Can I minimize or cover BlueStacks 5 once calibration finishes?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "You can place other windows in front of BlueStacks or move it to another Windows virtual desktop while Clash of Clanker farms in the background over ADB. Just avoid putting Clash of Clans itself into the background inside Android, and do not fully minimize if BlueStacks pauses rendering on your GPU settings."
+              }
+            }
+          ]
+        }
+      ]
+    }
+  </script>
+  <script src="../../site.js" defer></script>
+</head>
+<body id="top">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <a class="brand" href="../../">
+        <img src="../../assets/mark.png" width="34" height="34" decoding="async" alt="">
+        <span>Clash of Clanker</span>
+      </a>
+      <nav aria-label="Main">
+        <a class="nav-section" href="../../#automation">Automation</a>
+        <a class="nav-section" href="../../#setup">Setup</a>
+        <a class="nav-section" href="../../#guides">Guides</a>
+        <a class="nav-section" href="../../#faq">FAQ</a>
+        <a class="nav-source" href="https://github.com/parm2006/ClashofClanker">GitHub <span aria-hidden="true">&#8599;</span></a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="guide-hero">
+      <div class="wrap">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="../../">Home</a>
+          <span aria-hidden="true">/</span>
+          <span aria-current="page">BlueStacks 5 Setup</span>
+        </nav>
+        <h1>BlueStacks 5 Clash of Clans Bot Setup (Background ADB)</h1>
+        <p class="intro-detail">Enable Android Debug Bridge in BlueStacks 5 once and let Clash of Clanker farm and upgrade your Main Village in the background without locking your mouse.</p>
+        <div class="guide-meta">
+          <span>Default ADB serial: <code>127.0.0.1:5555</code></span>
+          <span>OS: Windows 10 / 11 (64-bit)</span>
+          <span>Installer size: ~6 MB</span>
+        </div>
+        <div class="download-actions">
+          <a class="button step-download" href="https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClanker-Setup.exe">Download ClashOfClanker-Setup.exe <span aria-hidden="true">&#8595;</span></a>
+          <a class="alt-download" href="https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClanker-Portable.zip">Portable ZIP</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="wrap guide-content">
+      <aside class="risk" aria-labelledby="risk-title">
+        <span class="risk-icon" aria-hidden="true">!</span>
+        <div>
+          <h2 id="risk-title">Account ban risk notice</h2>
+          <p>Using any Clash of Clans bot violates <a href="https://supercell.com/en/terms-of-service/">Supercell’s Terms of Service</a> and can lead to a temporary suspension or permanent ban. Use at your own risk.</p>
+        </div>
+      </aside>
+
+      <section class="guide-section">
+        <h2>Step-by-step BlueStacks 5 setup</h2>
+        <ol class="setup-steps" role="list">
+          <li>
+            <div>
+              <h3>Turn on Android Debug Bridge (ADB) in BlueStacks 5</h3>
+              <p>Open BlueStacks 5, click the gear icon for <strong>Settings</strong>, open the <strong>Advanced</strong> tab, switch <strong>Android Debug Bridge (ADB)</strong> ON, and click <strong>Save changes</strong>.</p>
+            </div>
+          </li>
+          <li>
+            <div>
+              <h3>Note the local ADB port</h3>
+              <p>Right underneath the ADB toggle, BlueStacks shows the local port for your current instance—usually <code>127.0.0.1:5555</code> on the primary instance (or ports like <code>5565</code>/<code>5575</code> on secondary instances).</p>
+            </div>
+          </li>
+          <li>
+            <div>
+              <h3>Install Clash of Clanker</h3>
+              <p>Download and run <a href="https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClanker-Setup.exe">ClashOfClanker-Setup.exe</a> (~6&nbsp;MB). It installs per-user with no admin prompt and bundles the Rust vision engine plus <code>adb.exe</code>.</p>
+            </div>
+          </li>
+          <li>
+            <div>
+              <h3>Match Target Window Title and test ADB</h3>
+              <p>Open Clash of Clans inside BlueStacks and launch <strong>Clash of Clanker</strong>. In the <strong>Control</strong> tab, set <strong>Target Window Title</strong> to match your BlueStacks window (used during calibration). In the <strong>ADB</strong> tab, select <strong>BlueStacks</strong>, verify the serial (<code>127.0.0.1:5555</code>), and click <strong>Test Connection</strong>.</p>
+            </div>
+          </li>
+          <li>
+            <div>
+              <h3>Calibrate strictly inside the Android game canvas</h3>
+              <p>Keep BlueStacks visible on your active desktop and start <strong>Main Calib</strong> (<kbd>Ctrl + Shift + Alt + F1</kbd>). For Steps 1–2, mark the exact top-left and bottom-right corners of the <strong>Android display area only</strong>—exclude BlueStacks’ top title bar, right-hand sidebar toolbar, and any black letterboxing.</p>
+            </div>
+          </li>
+        </ol>
+
+        <h3>Optional BlueStacks ADB command</h3>
+        <p>Clash of Clanker connects using its bundled <code>adb.exe</code> automatically, or you can double-check your instance port from any terminal that has ADB:</p>
+        <div class="command">
+          <code>adb connect 127.0.0.1:5555</code>
+          <button type="button" class="copy" hidden>Copy</button>
+        </div>
+        <span class="copy-status" aria-live="polite"></span>
+      </section>
+
+      <section class="guide-section">
+        <h2>BlueStacks troubleshooting checks</h2>
+        <div class="table-wrap">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th scope="col">Symptom</th>
+                <th scope="col">What to check</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Test Connection fails</th>
+                <td>Confirm <strong>Android Debug Bridge (ADB)</strong> is enabled and saved in BlueStacks <strong>Settings → Advanced</strong>, and check whether your instance uses a port other than <code>127.0.0.1:5555</code>. Approve any RSA debugging prompt inside Android.</td>
+              </tr>
+              <tr>
+                <th scope="row">Target window is not found</th>
+                <td>Verify <strong>Target Window Title</strong> in the <strong>Control</strong> tab matches your BlueStacks window title (e.g. <code>BlueStacks App Player</code>) and keep it visible while running Main Calib.</td>
+              </tr>
+              <tr>
+                <th scope="row">Taps miss or OCR reads zero</th>
+                <td>Re-run <strong>Main Calib</strong> and make sure Steps 1–2 exclude the BlueStacks top bar and right sidebar completely. Recalibrate if you change BlueStacks display resolution or aspect ratio.</td>
+              </tr>
+              <tr>
+                <th scope="row">Multiple instances</th>
+                <td>Clash of Clanker controls one emulator instance at a time; make sure only the target instance serial is configured in the <strong>ADB</strong> tab.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="guide-section">
+        <h2>Common questions for BlueStacks 5</h2>
+        <div class="faq-list">
+          <details open>
+            <summary>Do I need to recalibrate if I move the BlueStacks 5 window?</summary>
+            <p>No. Moving the BlueStacks window on your desktop does not require recalibrating because runtime actions go over ADB inside Android coordinates. Only recalibrate if you switch emulators, change Android resolution/aspect ratio, toggle BlueStacks sidebars in a way that shifts the calibrated canvas, or move collectors in your village.</p>
+          </details>
+          <details>
+            <summary>What if my BlueStacks 5 ADB port is not 127.0.0.1:5555?</summary>
+            <p>BlueStacks assigns a different local port (such as <code>5565</code> or <code>5575</code>) when you create secondary Multi-Instance Manager profiles. Copy the exact IP:port shown in BlueStacks <strong>Settings → Advanced</strong> into Clash of Clanker’s ADB serial field and click <strong>Test Connection</strong>.</p>
+          </details>
+          <details>
+            <summary>Can I minimize or cover BlueStacks 5 once calibration finishes?</summary>
+            <p>You can place other windows in front of BlueStacks or move it to another Windows virtual desktop while Clash of Clanker farms in the background over ADB. Just keep Clash of Clans open in the foreground inside Android.</p>
+          </details>
+        </div>
+      </section>
+
+      <aside class="guide-cta">
+        <h2>Next step: tune your loot search &amp; upgrades</h2>
+        <p>Once BlueStacks passes Test Connection and Main Calib, review your Gold/Elixir minimums and Hero-safe upgrade toggles before starting the loop.</p>
+        <div class="download-actions">
+          <a class="button step-download" href="https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClanker-Setup.exe">Download Installer (.exe) <span aria-hidden="true">&#8595;</span></a>
+          <a class="alt-download" href="../auto-farm-upgrades/">Loot search &amp; upgrade guide <span aria-hidden="true">&#8599;</span></a>
+        </div>
+      </aside>
+    </div>
+
+    <section class="wrap guide-related">
+      <h2>More Clash of Clanker guides</h2>
+      <div class="guide-grid">
+        <article class="guide-card">
+          <span class="guide-kicker">Emulator Guide</span>
+          <h3>Google Play Games Developer Emulator Setup</h3>
+          <p>Use Google’s official Developer Emulator on <code>localhost:6520</code> with zero third-party emulator clutter.</p>
+          <a href="../google-play-games/">Read the Google Play Games bot guide <span aria-hidden="true">&#8599;</span></a>
+        </article>
+        <article class="guide-card">
+          <span class="guide-kicker">Comparison</span>
+          <h3>Free MyBot.run Alternative Comparison</h3>
+          <p>Compare Clash of Clanker’s background ADB + Rust OCR workflow against legacy bots and paid tools.</p>
+          <a href="../mybot-alternative/">Compare Clash of Clanker vs. MyBot <span aria-hidden="true">&#8599;</span></a>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <div>
+        <h2>Support Clash of Clanker</h2>
+        <p>It’s free, with no paid features or subscriptions. A GitHub star or follow helps others find the project.</p>
+        <p>An independent project by <a href="https://github.com/parm2006">parm2006</a>. Unaffiliated with Supercell.</p>
+      </div>
+      <nav aria-label="Project links">
+        <a href="../../">Home</a>
+        <a href="../google-play-games/">Play Games Guide</a>
+        <a href="../mybot-alternative/">MyBot Alternative</a>
+        <a href="../auto-farm-upgrades/">Auto-Farm Guide</a>
+        <a href="https://github.com/parm2006/ClashofClanker">Star on GitHub <span aria-hidden="true">&#8599;</span></a>
+        <a href="https://github.com/parm2006/ClashofClanker/issues">Report an issue <span aria-hidden="true">&#8599;</span></a>
+        <a href="https://github.com/parm2006/ClashofClanker/blob/HEAD/LICENSE">GNU GPL v3 <span aria-hidden="true">&#8599;</span></a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

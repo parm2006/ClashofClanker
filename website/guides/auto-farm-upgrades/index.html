@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clash of Clans Auto-Farm &amp; Upgrade Bot — Clash of Clanker</title>
+  <meta name="description" content="Configure Gold &amp; Elixir loot search, Mass Dragon 4-line sweeps, Recommended Upgrades with hero protection, and Auto Wall Upgrade in Clash of Clanker.">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+  <meta name="theme-color" content="#f8f7ef">
+
+  <link rel="canonical" href="https://parm2006.github.io/ClashofClanker/guides/auto-farm-upgrades/">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="Clash of Clanker">
+  <meta property="og:title" content="Clash of Clans Auto-Farm &amp; Upgrade Bot — Clash of Clanker">
+  <meta property="og:description" content="Configure Gold &amp; Elixir loot search, Mass Dragon 4-line sweeps, Recommended Upgrades with hero protection, and Auto Wall Upgrade in Clash of Clanker.">
+  <meta property="og:url" content="https://parm2006.github.io/ClashofClanker/guides/auto-farm-upgrades/">
+  <meta property="og:image" content="https://parm2006.github.io/ClashofClanker/assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Clash of Clans Auto-Farm &amp; Upgrade Bot — Clash of Clanker">
+  <meta name="twitter:description" content="Tune loot search filters, 4-line deployment clearance, and hero-safe Recommended Upgrades in Clash of Clanker.">
+  <meta name="twitter:image" content="https://parm2006.github.io/ClashofClanker/assets/og-image.png">
+  <link rel="icon" href="../../assets/mark.png" type="image/png">
+  <link rel="apple-touch-icon" href="../../assets/mark.png">
+  <link rel="stylesheet" href="../../style.css">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "BreadcrumbList",
+          "itemListElement": [
+            {
+              "@type": "ListItem",
+              "position": 1,
+              "name": "Home",
+              "item": "https://parm2006.github.io/ClashofClanker/"
+            },
+            {
+              "@type": "ListItem",
+              "position": 2,
+              "name": "Auto-Farm & Upgrades Guide",
+              "item": "https://parm2006.github.io/ClashofClanker/guides/auto-farm-upgrades/"
+            }
+          ]
+        },
+        {
+          "@type": "Article",
+          "headline": "Loot Search, Mass Dragon Sweeps, and Hero-Safe Auto-Upgrades",
+          "description": "How Clash of Clanker automates Main Village collector sweeps, Gold/Elixir OCR loot filtering, wall upgrades, and Recommended Upgrades while skipping Heroes by default.",
+          "datePublished": "2026-12-15",
+          "dateModified": "2026-12-15",
+          "author": {
+            "@type": "Person",
+            "name": "parm2006",
+            "url": "https://github.com/parm2006"
+          },
+          "image": "https://parm2006.github.io/ClashofClanker/assets/gui-farming.png",
+          "mainEntityOfPage": "https://parm2006.github.io/ClashofClanker/guides/auto-farm-upgrades/"
+        },
+        {
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "Does Auto Loot Search require both Gold AND Elixir to exceed my minimums?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "No—it accepts a base as soon as EITHER Gold OR Elixir meets your configured minimum (default 500,000 each). A target is only skipped when both Gold and Elixir fall below their thresholds, or disable Auto Loot Search to attack the first match."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "How does Hero protection work in auto-upgrade?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "By default, Clash of Clanker filters out Hero entries from Supercell's Recommended Upgrades drawer so your Heroes remain awake for farming. Check Allow Hero Upgrades in the Settings tab to disable that filter, or check No upgrades to turn automatic upgrades off entirely."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "When do I need to re-run calibration?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Recalibrate if you switch emulators, change Android screen resolution or viewport layout, or move Gold Mines, Elixir Collectors, or Dark Elixir Drills in your base. Moving the emulator window on your desktop does not require recalibration."
+              }
+            }
+          ]
+        }
+      ]
+    }
+  </script>
+  <script src="../../site.js" defer></script>
+</head>
+<body id="top">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <a class="brand" href="../../">
+        <img src="../../assets/mark.png" width="34" height="34" decoding="async" alt="">
+        <span>Clash of Clanker</span>
+      </a>
+      <nav aria-label="Main">
+        <a class="nav-section" href="../../#automation">Automation</a>
+        <a class="nav-section" href="../../#setup">Setup</a>
+        <a class="nav-section" href="../../#guides">Guides</a>
+        <a class="nav-section" href="../../#faq">FAQ</a>
+        <a class="nav-source" href="https://github.com/parm2006/ClashofClanker">GitHub <span aria-hidden="true">&#8599;</span></a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="guide-hero">
+      <div class="wrap">
+        <nav class="breadcrumb" aria-label="Breadcrumb">
+          <a href="../../">Home</a>
+          <span aria-hidden="true">/</span>
+          <span aria-current="page">Auto-Farm &amp; Upgrades</span>
+        </nav>
+        <h1>Auto-Farm, Loot Search &amp; Hero-Safe Upgrades</h1>
+        <p class="intro-detail">Configure Clash of Clanker’s Main Village loop—from Gold/Elixir Rust OCR filtering and 4-line Mass Dragon sweeps to Recommended Upgrades with Hero protection.</p>
+        <div class="guide-meta">
+          <span>Active loop: Main Village (30-step Main Calib)</span>
+          <span>Config file: local <code>config.ini</code></span>
+          <span>Shortcuts: <kbd>Ctrl + Shift + F1</kbd> / <kbd>F2</kbd></span>
+        </div>
+        <div class="download-actions">
+          <a class="button step-download" href="https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClanker-Setup.exe">Download ClashOfClanker-Setup.exe <span aria-hidden="true">&#8595;</span></a>
+          <a class="alt-download" href="https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClanker-Portable.zip">Portable ZIP</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="wrap guide-content">
+      <aside class="risk" aria-labelledby="risk-title">
+        <span class="risk-icon" aria-hidden="true">!</span>
+        <div>
+          <h2 id="risk-title">Reminder before starting a farming run</h2>
+          <p>Auto-upgrades spend real in-game resources automatically, and all automation violates <a href="https://supercell.com/en/terms-of-service/">Supercell’s Terms of Service</a>. Double-check your thresholds and <strong>No upgrades</strong> toggle before hitting Start.</p>
+        </div>
+      </aside>
+
+      <section class="guide-section">
+        <h2>Inside the Main Village loop</h2>
+        <p>Start the bot from your Main Village home screen (<kbd>Ctrl + Shift + F1</kbd>). Each cycle runs automatically over ADB:</p>
+        <ol class="cycle" role="list" aria-label="Main Village loop">
+          <li>Collect</li><li>Check upgrades</li><li>Find a match</li><li>Deploy</li><li>Return home</li>
+        </ol>
+        <ul>
+          <li><strong>Collect resources:</strong> Taps every calibrated Gold Mine, Elixir Collector, and Dark Elixir Drill.</li>
+          <li><strong>Check upgrades:</strong> Inspects your calibrated Dark Elixir, Elixir, and Gold storage threshold bars, plus builder/lab availability badges.</li>
+          <li><strong>Find a match (Rust OCR):</strong> Reads Gold and Elixir counts via native <code>bin/vision_hook.exe</code>. Skips the base only if <em>both</em> fall below your Farming limits; either one above target starts the attack.</li>
+          <li><strong>Deploy &amp; Return Home:</strong> Sweeps troops, siege machines, heroes, and spells across your four calibrated lines, activates hero abilities, and returns home when battle finishes.</li>
+        </ul>
+
+        <div class="shot-grid two-up">
+          <figure class="shot">
+            <img src="../../assets/gui-farming.png" width="464" height="634" loading="lazy" decoding="async" alt="Clash of Clanker Farming tab showing Auto Loot Search, minimum Gold and Elixir limits, Auto Wall Upgrade, and collector count.">
+            <figcaption><strong>Farming tab</strong> — Set Gold/Elixir thresholds (default 500,000 each) and toggle Auto Wall Upgrade.</figcaption>
+          </figure>
+          <figure class="shot">
+            <img src="../../assets/gui-settings.png" width="464" height="634" loading="lazy" decoding="async" alt="Clash of Clanker Settings tab showing No upgrades, Allow Hero Upgrades, Battle Load Delay, position variance, and troop deployment click counts.">
+            <figcaption><strong>Settings tab</strong> — Enable <strong>No upgrades</strong> or <strong>Allow Hero Upgrades</strong>, tune delays, and adjust troop clicks.</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="guide-section">
+        <h2>Recommended armies &amp; 4-line sweep calibration</h2>
+        <p>Because deployment sweeps evenly along four calibrated endpoints (bottom-right, bottom-left, top-left, top-right) rather than smart building targeting, <strong>spam armies like Mass Dragons</strong> deliver the most reliable farming results.</p>
+        <div class="callout">
+          <strong>Calibration tip (10+ Android pixel clearance):</strong> Make sure all four lines—including the entire straight path between each start and end marker—stay at least <strong>10 Android/ADB pixels outside</strong> the red no-deploy border, and avoid panning or zooming the village while marking collectors in Step 30.
+        </div>
+      </section>
+
+      <section class="guide-section">
+        <h2>How storage thresholds, Hero skip, and Wall upgrades work</h2>
+        <ul>
+          <li><strong>Storage threshold points (Steps 4–6):</strong> During Main Calib, you mark points on the Dark Elixir, Elixir, and Gold bars in that order. When a bar reaches that pixel fill level, the bot considers that resource ready for spending.</li>
+          <li><strong>Recommended Upgrades &amp; Hero protection:</strong> Instead of guessing building positions on your map, Clash of Clanker opens Supercell’s <strong>Recommended Upgrades</strong> drawer and picks the top eligible builder or lab upgrade. Heroes are skipped by default so you don’t lose them mid-session—check <strong>Allow Hero Upgrades</strong> in Settings to include Heroes, or check <strong>No upgrades</strong> to turn auto-upgrades completely off.</li>
+          <li><strong>Auto Wall Upgrade:</strong> Enable it in <strong>Farming</strong> and ensure Steps 9–14 (Upgrade More, Add Wall, Remove Wall, Gold/Elixir wall buttons, Confirm) are calibrated cleanly.</li>
+        </ul>
+      </section>
+
+      <section class="guide-section">
+        <h2>Controller hotkeys &amp; auto-save</h2>
+        <p>Valid edits in any tab save automatically to <code>config.ini</code> after a short typing pause (there is no manual Save button). Keep your existing <code>config.ini</code> safe—new installer updates preserve it automatically.</p>
+        <div class="table-wrap">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th scope="col">Hotkey</th>
+                <th scope="col">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row"><kbd>Ctrl + Shift + F1</kbd></th>
+                <td>Start bot loop and detect active village</td>
+              </tr>
+              <tr>
+                <th scope="row"><kbd>Ctrl + Shift + F2</kbd></th>
+                <td>Pause the running bot loop</td>
+              </tr>
+              <tr>
+                <th scope="row"><kbd>Ctrl + Shift + Alt + F1</kbd></th>
+                <td>Start or cancel 30-step Main Village calibration</td>
+              </tr>
+              <tr>
+                <th scope="row"><kbd>Space</kbd> / <kbd>Enter</kbd> / <kbd>Esc</kbd></th>
+                <td>Record step point / finish final collector step / cancel calibration</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="guide-section">
+        <h2>Common questions</h2>
+        <div class="faq-list">
+          <details open>
+            <summary>Does Auto Loot Search require both Gold AND Elixir to exceed my minimums?</summary>
+            <p>No—it accepts a base as soon as EITHER Gold OR Elixir meets your configured minimum (default <code>500000</code> each). A target is only skipped when both Gold and Elixir fall below their thresholds, or disable <strong>Auto Loot Search</strong> to attack the first match.</p>
+          </details>
+          <details>
+            <summary>How does Hero protection work in auto-upgrade?</summary>
+            <p>By default, Clash of Clanker filters out Hero entries from Supercell’s <strong>Recommended Upgrades</strong> drawer so your Heroes remain awake for farming. Check <strong>Allow Hero Upgrades</strong> in the <strong>Settings</strong> tab to disable that filter, or check <strong>No upgrades</strong> to turn automatic upgrades off entirely.</p>
+          </details>
+          <details>
+            <summary>When do I need to re-run calibration?</summary>
+            <p>Recalibrate if you switch emulators, change Android screen resolution or viewport layout, or move Gold Mines, Elixir Collectors, or Dark Elixir Drills in your base. Moving the emulator window on your desktop does not require recalibration.</p>
+          </details>
+        </div>
+      </section>
+
+      <aside class="guide-cta">
+        <h2>Need to connect an emulator first?</h2>
+        <p>Pick your Windows emulator guide below, pass Test Connection in the ADB tab, and run Main Calib once.</p>
+        <div class="download-actions">
+          <a class="button step-download" href="https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClanker-Setup.exe">Download Installer (.exe) <span aria-hidden="true">&#8595;</span></a>
+          <a class="alt-download" href="../google-play-games/">Google Play Games guide <span aria-hidden="true">&#8599;</span></a>
+          <a class="alt-download" href="../bluestacks/">BlueStacks 5 guide <span aria-hidden="true">&#8599;</span></a>
+        </div>
+      </aside>
+    </div>
+
+    <section class="wrap guide-related">
+      <h2>More Clash of Clanker guides</h2>
+      <div class="guide-grid">
+        <article class="guide-card">
+          <span class="guide-kicker">Emulator Guide</span>
+          <h3>Google Play Games Developer Emulator Setup</h3>
+          <p>Run completely in the background over native ADB at <code>localhost:6520</code>.</p>
+          <a href="../google-play-games/">Read the Google Play Games bot guide <span aria-hidden="true">&#8599;</span></a>
+        </article>
+        <article class="guide-card">
+          <span class="guide-kicker">Comparison</span>
+          <h3>Free MyBot.run Alternative Comparison</h3>
+          <p>See why Clash of Clanker works on the updated CoC UI with zero key walls or Python bloat.</p>
+          <a href="../mybot-alternative/">Compare Clash of Clanker vs. MyBot <span aria-hidden="true">&#8599;</span></a>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <div>
+        <h2>Support Clash of Clanker</h2>
+        <p>It’s free, with no paid features or subscriptions. A GitHub star or follow helps others find the project.</p>
+        <p>An independent project by <a href="https://github.com/parm2006">parm2006</a>. Unaffiliated with Supercell.</p>
+      </div>
+      <nav aria-label="Project links">
+        <a href="../../">Home</a>
+        <a href="../google-play-games/">Play Games Guide</a>
+        <a href="../bluestacks/">BlueStacks 5 Guide</a>
+        <a href="../mybot-alternative/">MyBot Alternative</a>
+        <a href="https://github.com/parm2006/ClashofClanker">Star on GitHub <span aria-hidden="true">&#8599;</span></a>
+        <a href="https://github.com/parm2006/ClashofClanker/issues">Report an issue <span aria-hidden="true">&#8599;</span></a>
+        <a href="https://github.com/parm2006/ClashofClanker/blob/HEAD/LICENSE">GNU GPL v3 <span aria-hidden="true">&#8599;</span></a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,19 +1,22 @@
-const command = document.querySelector('#setup-command');
-const copyButton = document.querySelector('.copy');
-const copyStatus = document.querySelector('.copy-status');
+document.querySelectorAll('.command').forEach(block => {
+  const code = block.querySelector('code');
+  const button = block.querySelector('.copy');
+  const next = block.nextElementSibling;
+  const status = next && next.classList.contains('copy-status') ? next : null;
 
-if (command && copyButton && copyStatus && navigator.clipboard?.writeText) {
-  copyButton.hidden = false;
+  if (code && button && navigator.clipboard?.writeText) {
+    button.hidden = false;
 
-  copyButton.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(command.textContent);
-      copyStatus.textContent = 'Command copied.';
-    } catch {
-      copyStatus.textContent = 'Select and copy the command above.';
-    }
-  });
-}
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(code.textContent.trim());
+        if (status) status.textContent = 'Command copied.';
+      } catch {
+        if (status) status.textContent = 'Select and copy the command above.';
+      }
+    });
+  }
+});
 
 const layers = document.querySelector('.layers');
 if (layers) {
