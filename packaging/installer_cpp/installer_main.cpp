@@ -463,7 +463,7 @@ void StartInstallWorker(AppState* state) {
     std::wstring installDir = TrimPath(GetWindowTextString(state->hDirEdit));
     if (installDir.empty()) {
         MessageBoxW(state->hwnd, L"Please enter a valid installation folder.",
-                    L"Clash of Clanker Installer", MB_OK | MB_ICONWARNING);
+                    L"Clash of Clanker Setup", MB_OK | MB_ICONWARNING);
         return;
     }
 
@@ -592,7 +592,7 @@ void CreateGuiControls(HWND hwnd, AppState* state) {
     int y = s(18);
 
     state->hTitle = CreateWindowExW(
-        0, L"STATIC", L"Clash of Clanker Web Installer",
+        0, L"STATIC", L"Clash of Clanker Setup",
         WS_CHILD | WS_VISIBLE | SS_LEFT,
         margin, y, contentW, s(26), hwnd,
         reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdTitle)), state->hInstance, nullptr);
@@ -817,7 +817,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
 
                 std::wstring msgText = L"Clash of Clanker (" + verLabel + L") was installed to:\n" +
                                        payload->installDir;
-                MessageBoxW(hwnd, msgText.c_str(), L"Clash of Clanker Installer",
+                MessageBoxW(hwnd, msgText.c_str(), L"Clash of Clanker Setup",
                             MB_OK | MB_ICONINFORMATION);
                 delete payload;
                 return 0;
@@ -830,7 +830,7 @@ LRESULT CALLBACK MainWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
                 SetWindowTextW(state->hStatus, L"Cancelled. Click Install / Update to retry.");
             } else {
                 SetWindowTextW(state->hStatus, L"Installation failed.");
-                MessageBoxW(hwnd, payload->error.c_str(), L"Clash of Clanker Installer",
+                MessageBoxW(hwnd, payload->error.c_str(), L"Clash of Clanker Setup",
                             MB_OK | MB_ICONERROR);
             }
             delete payload;
@@ -942,7 +942,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow) {
     int y = workArea.top + ((workArea.bottom - workArea.top) - winH) / 2;
 
     HWND hwnd = CreateWindowExW(
-        0, kClassName, L"Clash of Clanker Installer", style,
+        0, kClassName, L"Clash of Clanker Setup", style,
         x, y, winW, winH, nullptr, nullptr, hInstance, &state);
     if (!hwnd) {
         if (SUCCEEDED(comHr)) CoUninitialize();

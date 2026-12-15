@@ -17,11 +17,11 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "CompanyName",      "parm2006\0"
-            VALUE "FileDescription",  "Clash of Clanker Web Installer\0"
+            VALUE "FileDescription",  "Clash of Clanker Setup\0"
             VALUE "FileVersion",      "1.0.0.0\0"
-            VALUE "InternalName",     "ClashOfClanker-Installer\0"
+            VALUE "InternalName",     "ClashOfClankerSetup\0"
             VALUE "LegalCopyright",   "Copyright (C) parm2006 (GNU GPL v3)\0"
-            VALUE "OriginalFilename", "ClashOfClanker-Installer.exe\0"
+            VALUE "OriginalFilename", "ClashOfClankerSetup.exe\0"
             VALUE "ProductName",      "Clash of Clanker\0"
             VALUE "ProductVersion",   "1.0.0\0"
         END

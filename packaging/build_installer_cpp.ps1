@@ -10,9 +10,9 @@ $SrcDir = Join-Path $PSScriptRoot "installer_cpp"
 $MinizDir = Join-Path $SrcDir "third_party\miniz"
 $BuildDir = Join-Path $RepoRoot "build\installer_cpp"
 $DistDir = Join-Path $RepoRoot "dist"
-$OutExe = Join-Path $DistDir "ClashOfClanker-Installer.exe"
+$OutExe = Join-Path $DistDir "ClashOfClankerSetup.exe"
 
-Write-Host "=== Building Clash of Clanker C++ Web Installer ==="
+Write-Host "=== Building Clash of Clanker Setup ==="
 
 foreach ($req in @("installer.manifest", "installer.rc", "installer_core.h", "installer_core.cpp", "installer_main.cpp", "installer_test.cpp")) {
     $p = Join-Path $SrcDir $req
@@ -110,14 +110,14 @@ $MainObj = Join-Path $BuildDir "installer_main.obj"
 & cl.exe @CommonCxxFlags "/Fo$MainObj" (Join-Path $SrcDir "installer_main.cpp")
 if ($LASTEXITCODE -ne 0) { throw "cl.exe failed on installer_main.cpp (exit $LASTEXITCODE)." }
 
-# 5. Link ClashOfClanker-Installer.exe with ASLR + HighEntropyVA + DEP/NX + GuardCF + TSAWARE
-Write-Host "[3/4] Linking ClashOfClanker-Installer.exe..."
+# 5. Link ClashOfClankerSetup.exe with ASLR + HighEntropyVA + DEP/NX + GuardCF + TSAWARE
+Write-Host "[3/4] Linking ClashOfClankerSetup.exe..."
 if (Test-Path -LiteralPath $OutExe) { Remove-Item -Force $OutExe }
 $LinkLibs = @("user32.lib", "gdi32.lib", "comctl32.lib", "shell32.lib", "ole32.lib", "advapi32.lib", "winhttp.lib", "bcrypt.lib", "shlwapi.lib")
 & link.exe /NOLOGO "/OUT:$OutExe" /SUBSYSTEM:WINDOWS /MACHINE:X64 /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /GUARD:CF /TSAWARE /OPT:REF /OPT:ICF /RELEASE `
     "$MinizObj" "$CoreObj" "$MainObj" "$ResFile" @LinkLibs
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $OutExe -PathType Leaf)) {
-    throw "link.exe failed building ClashOfClanker-Installer.exe (exit $LASTEXITCODE)."
+    throw "link.exe failed building ClashOfClankerSetup.exe (exit $LASTEXITCODE)."
 }
 
 # Verify PE64 hardening flags and Win32 VersionInfo
@@ -130,13 +130,13 @@ if ($magic -ne 0x20B) {
 $dllChars = [BitConverter]::ToUInt16($peBytes, $peOff + 24 + 70)
 $vi = (Get-Item -LiteralPath $OutExe).VersionInfo
 $kb = [Math]::Round((Get-Item -LiteralPath $OutExe).Length / 1KB, 1)
-Write-Host ("Built {0} ({1} KB, DllChars=0x{2:X4}, FileVer='{3}', Company='{4}')" -f `
-    $OutExe, $kb, $dllChars, $vi.FileVersion, $vi.CompanyName)
+Write-Host ("Built {0} ({1} KB, DllChars=0x{2:X4}, FileVer='{3}', Orig='{4}', Company='{5}')" -f `
+    $OutExe, $kb, $dllChars, $vi.FileVersion, $vi.OriginalFilename, $vi.CompanyName)
 if (($dllChars -band 0xC160) -ne 0xC160) {
     throw ("Missing hardened PE flags (expected 0xC160, got 0x{0:X4})." -f $dllChars)
 }
-if ($vi.FileVersion -ne "1.0.0.0" -or $vi.CompanyName -ne "parm2006") {
-    throw ("Unexpected VersionInfo on ClashOfClanker-Installer.exe: FileVer='{0}', Company='{1}'" -f $vi.FileVersion, $vi.CompanyName)
+if ($vi.FileVersion -ne "1.0.0.0" -or $vi.OriginalFilename -ne "ClashOfClankerSetup.exe" -or $vi.CompanyName -ne "parm2006") {
+    throw ("Unexpected VersionInfo on ClashOfClankerSetup.exe: FileVer='{0}', Orig='{1}', Company='{2}'" -f $vi.FileVersion, $vi.OriginalFilename, $vi.CompanyName)
 }
 
 # 6. Optional C++ unit + live GitHub download/verify/extract test binary
@@ -163,7 +163,7 @@ if ($RunTests) {
 if ($WriteChecksums) {
     $ChecksumsPath = Join-Path $DistDir "SHA256SUMS.txt"
     $HashHex = (Get-FileHash -Algorithm SHA256 -LiteralPath $OutExe).Hash.ToLowerInvariant()
-    $SumText = "$HashHex  ClashOfClanker-Installer.exe`n"
+    $SumText = "$HashHex  ClashOfClankerSetup.exe`n"
     [System.IO.File]::WriteAllText($ChecksumsPath, $SumText, [System.Text.UTF8Encoding]::new($false))
     Write-Host "Wrote checksum: $ChecksumsPath ($HashHex)"
 }
@@ -172,7 +172,7 @@ if ($WriteChecksums) {
 if (-not $SkipDefenderScan) {
     $MpCmdRun = Join-Path $env:ProgramFiles "Windows Defender\MpCmdRun.exe"
     if (Test-Path -LiteralPath $MpCmdRun -PathType Leaf) {
-        Write-Host "Running Windows Defender CLI scan on ClashOfClanker-Installer.exe..."
+        Write-Host "Running Windows Defender CLI scan on ClashOfClankerSetup.exe..."
         & $MpCmdRun -Scan -ScanType 3 -File $OutExe
         if ($LASTEXITCODE -ne 0) {
             throw "Windows Defender scan failed on $OutExe (exit $LASTEXITCODE)."

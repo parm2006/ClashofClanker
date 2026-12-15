@@ -7,18 +7,18 @@
 - **Windows 10 or Windows 11 (64-bit).**
 - **An ADB-enabled Android emulator with Clash of Clans installed.** Recommended targets are [Google Play Games Developer Emulator](https://developer.android.com/games/playgames/emulator) or [BlueStacks 5](https://www.bluestacks.com/). [Habumi](https://github.com/Goribesh/Habumi) is supported as a fallback (for example on Windows on ARM PCs where the first two are unsupported). The regular Google Play Games desktop app is not the Developer Emulator.
 
-**No extra runtimes required:** The tiny web installer (`ClashOfClanker-Installer.exe`, ~325 KB) downloads, SHA-256 verifies, and installs the latest self-contained release (~5 MB portable bundle), which includes the compiled controller (`ClashOfClanker.exe`), standalone Rust vision engine (`bin/vision_hook.exe`), `bin/adb.exe`, OCR templates, and pinch helper APKs. You do **not** need AutoHotkey, Python, Rust, `uv`, or manual `PATH` edits.
+**No extra runtimes required:** The tiny web installer (`ClashOfClankerSetup.exe`, ~325 KB) downloads, SHA-256 verifies, and installs the latest self-contained release (~5 MB portable bundle), which includes the compiled controller (`ClashOfClanker.exe`), standalone Rust vision engine (`bin/vision_hook.exe`), `bin/adb.exe`, OCR templates, and pinch helper APKs. You do **not** need AutoHotkey, Python, Rust, `uv`, or manual `PATH` edits.
 
 ## Quick start
 
 1. Install Clash of Clans in a supported emulator and enable ADB (see [Emulator targets and setup](#emulator-targets-and-setup) below).
-2. Download **[ClashOfClanker-Installer.exe](https://github.com/parm2006/ClashofClanker/releases/download/installer-v1/ClashOfClanker-Installer.exe)** and run it (installs per-user to `%LocalAppData%\ClashOfClanker` with no admin prompt, verifies the SHA-256 checksum from GitHub Releases, and creates Start Menu and Desktop shortcuts).
+2. Download **[ClashOfClankerSetup.exe](https://github.com/parm2006/ClashofClanker/releases/download/setup/ClashOfClankerSetup.exe)** and run it (installs per-user to `%LocalAppData%\ClashOfClanker` with no admin prompt, verifies the SHA-256 checksum from GitHub Releases, and creates Start Menu and Desktop shortcuts).
    - Prefer no installer? Download **[ClashOfClanker-Portable.zip](https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClanker-Portable.zip)** from [GitHub Releases](https://github.com/parm2006/ClashofClanker/releases/latest), extract it keeping the folder intact, and double-click **`ClashOfClanker.exe`**.
 3. Open Clash of Clans and launch **Clash of Clanker**. In **Control**, set **Target Window Title** to match your emulator window. In **ADB**, select your emulator and click **Test Connection**.
 4. Open **Calib** and run **Main Calib** (30 guided steps). Read the [calibration guide](#calibration) before starting.
 5. Review **Farming** and **Settings**, return to your Main Village home screen, and click **Start Bot** (`Ctrl + Shift + F1`). Watch the **Activity Log** during the first cycle and use **Pause Bot** (`Ctrl + Shift + F2`) anytime to stop.
 
-Settings and calibration are saved locally in `config.ini` in the app folder. Re-running `ClashOfClanker-Installer.exe` updates to the newest release and preserves your existing `config.ini` automatically. For portable ZIP installs, back up `config.ini` before replacing the folder.
+Settings and calibration are saved locally in `config.ini` in the app folder. Re-running `ClashOfClankerSetup.exe` updates to the newest release and preserves your existing `config.ini` automatically. For portable ZIP installs, back up `config.ini` before replacing the folder.
 
 ## Controller GUI
 
@@ -122,7 +122,7 @@ After calibration, the bot runs fully in the background via ADB without blocking
 
 ## Updating and reporting issues
 
-- **Web Installer:** Close Clash of Clanker and re-run `ClashOfClanker-Installer.exe` — it fetches and SHA-256 verifies the newest release automatically while preserving your existing `config.ini`.
+- **Web Installer:** Close Clash of Clanker and re-run `ClashOfClankerSetup.exe` — it fetches and SHA-256 verifies the newest release automatically while preserving your existing `config.ini`.
 - **Portable ZIP:** Extract the new ZIP and copy your existing `config.ini` into the new folder.
 
 [Report issues](https://github.com/parm2006/ClashofClanker/issues) with your emulator/provider, display resolution, reproduction steps, and relevant Activity Log output.
@@ -131,9 +131,9 @@ After calibration, the bot runs fully in the background via ADB without blocking
 
 ## Running or building from source (developers)
 
-Most users should run `ClashOfClanker-Installer.exe` instead. If you want to edit the source scripts, run the manual click visualizer, or build packages yourself:
+Most users should run `ClashOfClankerSetup.exe` instead. If you want to edit the source scripts, run the manual click visualizer, or build packages yourself:
 
-1. **Prerequisites:** [AutoHotkey v2](https://www.autohotkey.com/) (with Ahk2Exe), [Rust (`cargo`)](https://rustup.rs/) to build `src/vision_rs`, and Visual Studio C++ Build Tools (to build `ClashOfClanker-Installer.exe` or custom-hardened `AutoHotkey64.exe`). *(Optional: [NSIS](https://nsis.sourceforge.io/) / Inno Setup for offline `ClashOfClanker-Setup.exe`, or [uv](https://docs.astral.sh/uv/getting-started/installation/) + `uv sync --locked` for Python tests.)*
+1. **Prerequisites:** [AutoHotkey v2](https://www.autohotkey.com/) (with Ahk2Exe), [Rust (`cargo`)](https://rustup.rs/) to build `src/vision_rs`, and Visual Studio C++ Build Tools (to build `ClashOfClankerSetup.exe` or custom-hardened `AutoHotkey64.exe`). *(Optional: [NSIS](https://nsis.sourceforge.io/) / Inno Setup for offline `ClashOfClanker-Setup.exe`, or [uv](https://docs.astral.sh/uv/getting-started/installation/) + `uv sync --locked` for Python tests.)*
 2. **Clone and run from source:**
    ```powershell
    git clone https://github.com/parm2006/ClashofClanker.git
@@ -145,7 +145,7 @@ Most users should run `ClashOfClanker-Installer.exe` instead. If you want to edi
    powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build_release.ps1 -Version "3.0.2" -SkipInstaller
    powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build_installer_cpp.ps1 -RunTests -WriteChecksums
    ```
-   This compiles `ClashOfClanker.exe`, builds the ~1 MB standalone Rust `bin/vision_hook.exe`, bundles `adb.exe`, OCR templates, and pinch APKs into `dist/ClashOfClanker-Portable.zip`, and compiles the standalone C++ web installer (`dist/ClashOfClanker-Installer.exe`). (Add `-DownloadAdb` or `-BuildCustomAhkBase` to `build_release.ps1` as needed.)
+   This compiles `ClashOfClanker.exe`, builds the ~1 MB standalone Rust `bin/vision_hook.exe`, bundles `adb.exe`, OCR templates, and pinch APKs into `dist/ClashOfClanker-Portable.zip`, and compiles the standalone C++ web installer (`dist/ClashOfClankerSetup.exe`). (Add `-DownloadAdb` or `-BuildCustomAhkBase` to `build_release.ps1` as needed.)
 4. **Manual click visualizer (developer testing):**
    Close the main bot and launch **`ADBcoc_bot_click_visualizer.ahk`** to inspect OCR/read regions (`pink taps`, `cyan gestures`, `yellow read regions`) or trigger individual actions and single cycles. **These actions send real live game inputs** and can spend resources or deploy troops.
 

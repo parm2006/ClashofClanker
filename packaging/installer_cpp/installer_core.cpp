@@ -506,7 +506,7 @@ bool HttpGetBytes(const std::wstring& url,
         path.append(uc.lpszExtraInfo, uc.dwExtraInfoLength);
     }
 
-    HINTERNET hSession = WinHttpOpen(L"ClashOfClanker-Installer/1.0",
+    HINTERNET hSession = WinHttpOpen(L"ClashOfClankerSetup",
                                      WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                      WINHTTP_NO_PROXY_NAME,
                                      WINHTTP_NO_PROXY_BYPASS,
