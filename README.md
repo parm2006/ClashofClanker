@@ -2,8 +2,6 @@
 
 A free, open-source Windows bot for Clash of Clans that supports the updated game interface. It controls your emulator through ADB, so your mouse and keyboard stay completely free.
 
-**Botting violates Supercell’s Terms of Service and can lead to a temporary suspension or permanent ban.**
-
 ## What it does
 
 - **Main Village** — Collects resources, checks storage thresholds for upgrades, finds matches, deploys troops, siege machines, heroes and spells, activates hero abilities, and returns home. Works with any army (spam armies like Mass Dragons work best). Optional loot search accepts a base when either Gold or Elixir meets your minimum.
@@ -31,3 +29,6 @@ No AutoHotkey, Python, Rust, `uv`, or manual `adb.exe` setup is needed.
 Developers who want to edit scripts, open the manual click visualizer (`ADBcoc_bot_click_visualizer.ahk`), or build the Windows installer themselves can follow the [source & packaging guide](docs/Tutorial.md#running-or-building-from-source).
 
 [Setup, hotkeys and troubleshooting](docs/Tutorial.md) · [Website](https://parm2006.github.io/ClashofClanker/) · [Report an issue](https://github.com/parm2006/ClashofClanker/issues) · [GPL v3](LICENSE)
+
+
+**Botting violates Supercell’s Terms of Service and can lead to a temporary suspension or permanent ban.**
