@@ -3,7 +3,10 @@ param(
     [switch]$DownloadAdb,
     [switch]$IncludeVisualizer,
     [switch]$SkipInstaller,
-    [switch]$SkipDefenderScan
+    [switch]$SkipDefenderScan,
+    [string]$AhkBasePath,
+    [switch]$BuildCustomAhkBase,
+    [switch]$RequireHardenedBase
 )
 
 $ErrorActionPreference = "Stop"
@@ -24,13 +27,31 @@ if (-not $Ahk2Exe) {
     throw "Ahk2Exe.exe not found. Install AutoHotkey v2 with the compiler enabled."
 }
 
-$AhkBase = @(
-    "C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe",
-    "$env:LOCALAPPDATA\Programs\AutoHotkey\v2\AutoHotkey64.exe"
-) | Where-Object { Test-Path $_ } | Select-Object -First 1
-if (-not $AhkBase) {
-    throw "AutoHotkey64.exe (v2) base binary not found."
+$CustomAhkBase = Join-Path $RepoRoot "build\ahk_base\AutoHotkey64.exe"
+if ($AhkBasePath) {
+    if (-not (Test-Path -LiteralPath $AhkBasePath -PathType Leaf)) {
+        throw "Supplied AhkBasePath does not exist: $AhkBasePath"
+    }
+    $AhkBase = (Resolve-Path -LiteralPath $AhkBasePath).Path
+} elseif ($BuildCustomAhkBase -or (Test-Path -LiteralPath $CustomAhkBase -PathType Leaf)) {
+    if ($BuildCustomAhkBase) {
+        & (Join-Path $PSScriptRoot "build_ahk_base.ps1") -OutExe $CustomAhkBase
+        if ($LASTEXITCODE -ne 0) { throw "Custom AHK base build failed." }
+    }
+    if (-not (Test-Path -LiteralPath $CustomAhkBase -PathType Leaf)) {
+        throw "Expected custom AHK base binary missing at $CustomAhkBase"
+    }
+    $AhkBase = $CustomAhkBase
+} else {
+    $AhkBase = @(
+        "C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe",
+        "$env:LOCALAPPDATA\Programs\AutoHotkey\v2\AutoHotkey64.exe"
+    ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $AhkBase) {
+        throw "AutoHotkey64.exe (v2) base binary not found."
+    }
 }
+Write-Host "Using AHK base binary: $AhkBase"
 
 $CargoExe = @(
     (Get-Command cargo -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source),
@@ -78,7 +99,7 @@ if (Test-Path $MarkPng) {
 
 # 3. Compile AHK v2 controller (and optionally developer visualizer) with Ahk2Exe
 function Compile-Ahk($InFile, $OutExe) {
-    $argString = "/in `"$InFile`" /out `"$OutExe`" /base `"$AhkBase`" /silent verbose"
+    $argString = "/silent verbose /in `"$InFile`" /out `"$OutExe`" /base `"$AhkBase`""
     if ($IconPath -and (Test-Path $IconPath)) {
         $argString += " /icon `"$IconPath`""
     }
@@ -90,7 +111,22 @@ function Compile-Ahk($InFile, $OutExe) {
 }
 
 Write-Host "[2/5] Compiling ClashOfClanker.exe..."
-Compile-Ahk (Join-Path $RepoRoot "ADBcoc_bot.ahk") (Join-Path $StageDir "ClashOfClanker.exe")
+$BotOutExe = Join-Path $StageDir "ClashOfClanker.exe"
+Compile-Ahk (Join-Path $RepoRoot "ADBcoc_bot.ahk") $BotOutExe
+$bb = [System.IO.File]::ReadAllBytes($BotOutExe)
+$bPeOff = [BitConverter]::ToInt32($bb, 0x3C)
+$bPeMagic = [BitConverter]::ToUInt16($bb, $bPeOff + 24)
+if ($bPeMagic -ne 0x20B) {
+    throw "Unexpected PE format (0x$($bPeMagic.ToString('X'))) in $BotOutExe"
+}
+$bDllChars = [BitConverter]::ToUInt16($bb, $bPeOff + 24 + 70)
+$bAslr = (($bDllChars -band 0x0040) -ne 0)
+$bNx = (($bDllChars -band 0x0100) -ne 0)
+$bCfg = (($bDllChars -band 0x4000) -ne 0)
+Write-Host ("      ClashOfClanker.exe PE64 (DllChars=0x{0:X4}, ASLR={1}, NX={2}, GuardCF={3})" -f $bDllChars, $bAslr, $bNx, $bCfg)
+if ($RequireHardenedBase -and (($bDllChars -band 0x4140) -ne 0x4140)) {
+    throw ("ClashOfClanker.exe is missing required ASLR+NX+GuardCF flags (DllChars=0x{0:X4})." -f $bDllChars)
+}
 if ($IncludeVisualizer) {
     Write-Host "      Compiling optional developer visualizer..."
     Compile-Ahk (Join-Path $RepoRoot "ADBcoc_bot_click_visualizer.ahk") (Join-Path $StageDir "ClashOfClankerVisualizer.exe")

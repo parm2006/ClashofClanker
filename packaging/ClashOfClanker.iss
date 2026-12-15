@@ -2,7 +2,7 @@
   #define AppVersion "0.0.0-dev"
 #endif
 #ifndef AppFileVersion
-  #define AppFileVersion "3.0.1.0"
+  #define AppFileVersion "3.0.2.0"
 #endif
 #ifndef StageDir
   #define StageDir "..\dist\ClashOfClanker"

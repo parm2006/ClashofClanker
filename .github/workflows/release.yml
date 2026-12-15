@@ -21,7 +21,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install AutoHotkey v2 (with Ahk2Exe)
+      - name: Build custom hardened AutoHotkey v2 base and install Ahk2Exe + NSIS
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -30,14 +30,18 @@ jobs:
           $compDir = "C:\Program Files\AutoHotkey\Compiler"
           $dlDir = "$env:TEMP\ahk_dl"
           New-Item -ItemType Directory -Force -Path $ahkDir, $compDir, $dlDir | Out-Null
-          gh release download --repo AutoHotkey/AutoHotkey --pattern "AutoHotkey_*.zip" --dir $dlDir
-          $ahkZip = Get-ChildItem $dlDir -Filter "AutoHotkey_*.zip" | Select-Object -First 1
-          Expand-Archive -Path $ahkZip.FullName -DestinationPath $ahkDir -Force
+          pwsh -NoProfile -File packaging/build_ahk_base.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Copy-Item -Force "build\ahk_base\AutoHotkey64.exe" "$ahkDir\AutoHotkey64.exe"
           gh release download --repo AutoHotkey/Ahk2Exe --pattern "Ahk2Exe*.zip" --dir $dlDir
           $compZip = Get-ChildItem $dlDir -Filter "Ahk2Exe*.zip" | Select-Object -First 1
           Expand-Archive -Path $compZip.FullName -DestinationPath $compDir -Force
           if (!(Test-Path "$ahkDir\AutoHotkey64.exe") -or !(Test-Path "$compDir\Ahk2Exe.exe")) {
-            throw "Failed to install AutoHotkey v2 / Ahk2Exe."
+            throw "Failed to install hardened AutoHotkey v2 / Ahk2Exe."
+          }
+          if (!(Get-Command makensis.exe -ErrorAction SilentlyContinue) -and !(Test-Path "C:\Program Files (x86)\NSIS\makensis.exe")) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Failed to install NSIS." }
           }
 
       - name: Run Rust vision unit tests
@@ -57,7 +61,7 @@ jobs:
         shell: pwsh
         run: |
           $ver = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") } else { "${{ inputs.version }}" }
-          pwsh -NoProfile -File packaging/build_release.ps1 -Version $ver -DownloadAdb
+          pwsh -NoProfile -File packaging/build_release.ps1 -Version $ver -DownloadAdb -BuildCustomAhkBase -RequireHardenedBase
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
