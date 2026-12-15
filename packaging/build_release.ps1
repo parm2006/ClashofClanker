@@ -204,12 +204,15 @@ New-Item -ItemType Directory -Force -Path (Join-Path $StageDir "pinch_test\dist"
 Copy-Item -Force (Join-Path $RepoRoot "pinch_test\dist\*.apk") (Join-Path $StageDir "pinch_test\dist\")
 Copy-Item -Force (Join-Path $RepoRoot "LICENSE") $StageDir
 
-# Create portable ZIP
-$ZipPath = Join-Path $DistRoot "ClashOfClanker-Portable.zip"
-if (Test-Path $ZipPath) { Remove-Item -Force $ZipPath }
-Compress-Archive -Path "$StageDir\*" -DestinationPath $ZipPath -CompressionLevel Optimal
-$zipMB = [Math]::Round((Get-Item $ZipPath).Length / 1MB, 2)
-Write-Host "Built portable package: $ZipPath ($zipMB MB)"
+# Create compressed app payload package (Compress-Archive requires a .zip suffix in PS 5.1)
+$PkgTmpZip = Join-Path $BuildTmp "ClashOfClanker.zip"
+$PkgPath = Join-Path $DistRoot "ClashOfClanker.pkg"
+if (Test-Path $PkgTmpZip) { Remove-Item -Force $PkgTmpZip }
+if (Test-Path $PkgPath) { Remove-Item -Force $PkgPath }
+Compress-Archive -Path "$StageDir\*" -DestinationPath $PkgTmpZip -CompressionLevel Optimal
+Move-Item -Force $PkgTmpZip $PkgPath
+$pkgMB = [Math]::Round((Get-Item $PkgPath).Length / 1MB, 2)
+Write-Host "Built app package: $PkgPath ($pkgMB MB)"
 
 # Build single-file Windows Installer (prefers NSIS if installed, else Inno Setup)
 $FileVersion = if ($Version -match '^(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?') {
@@ -260,7 +263,7 @@ if (-not $SkipInstaller) {
     $CandidateSetup = Join-Path $DistRoot "ClashOfClanker-Setup.exe"
     if (Test-Path $CandidateSetup) { $HashTargets += $CandidateSetup }
 }
-$HashTargets += $ZipPath
+$HashTargets += $PkgPath
 $SumLines = foreach ($Target in $HashTargets) {
     $HashHex = (Get-FileHash -Algorithm SHA256 -LiteralPath $Target).Hash.ToLowerInvariant()
     "$HashHex  $([IO.Path]::GetFileName($Target))"
@@ -277,7 +280,7 @@ if (-not $SkipDefenderScan) {
         $ScanTargets = @(
             (Join-Path $StageDir "ClashOfClanker.exe"),
             $CopiedVisionExe,
-            $ZipPath
+            $PkgPath
         )
         $CandidateSetup = Join-Path $DistRoot "ClashOfClanker-Setup.exe"
         if (-not $SkipInstaller -and (Test-Path $CandidateSetup)) {

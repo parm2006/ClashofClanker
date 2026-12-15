@@ -502,7 +502,7 @@ void StartInstallWorker(AppState* state) {
         bool ok = coc_installer::DownloadAndVerifyLatestRelease(
             zipBytes, version, progressCb, &state->cancelled, err);
         if (ok) {
-            ok = coc_installer::ExtractPortableZipToDir(
+            ok = coc_installer::ExtractPackageToDir(
                 zipBytes.data(), zipBytes.size(), installDir, progressCb, &state->cancelled, err);
             zipBytes.clear();
             zipBytes.shrink_to_fit();

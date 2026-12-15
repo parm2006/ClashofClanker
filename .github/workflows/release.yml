@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version label (e.g. 3.0.0)"
+        description: "Release version label (e.g. 3.0.3)"
         required: false
         default: "dev"
 
@@ -53,7 +53,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
 
-      - name: Build ultra-light portable bundle
+      - name: Build hardened app package
         shell: pwsh
         run: |
           $ver = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") } else { "${{ inputs.version }}" }
@@ -64,14 +64,62 @@ jobs:
         with:
           name: clash-of-clanker-windows
           path: |
-            dist/ClashOfClanker-Portable.zip
+            dist/ClashOfClanker.pkg
             dist/SHA256SUMS.txt
 
-      - name: Publish GitHub Release on tag
+      - name: Publish payload to app-channel and notes-only GitHub Release (keep setup pinned as latest)
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            dist/ClashOfClanker-Portable.zip
-            dist/SHA256SUMS.txt
-          generate_release_notes: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $ver = $tag.TrimStart("v")
+          $pkgPath = (Resolve-Path "dist/ClashOfClanker.pkg").Path
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $pkgPath).Hash.ToLowerInvariant()
+
+          $chanDir = Join-Path $env:RUNNER_TEMP "app_channel"
+          if (Test-Path $chanDir) { Remove-Item -Recurse -Force $chanDir }
+          New-Item -ItemType Directory -Force -Path $chanDir | Out-Null
+
+          Push-Location $chanDir
+          try {
+            git init -b app-channel
+            git config user.name "parm2006"
+            git config user.email "parm2006@users.noreply.github.com"
+            Copy-Item -Force $pkgPath (Join-Path $chanDir "ClashOfClanker.pkg")
+            git add ClashOfClanker.pkg
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            git commit -m "chore(app-channel): bundle Clash of Clanker $ver"
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            $pkgSha = (git rev-parse HEAD).Trim()
+            $manifest = "version=$ver`nurl=https://raw.githubusercontent.com/${{ github.repository }}/$pkgSha/ClashOfClanker.pkg`nsha256=$hash`n"
+            [System.IO.File]::WriteAllText((Join-Path $chanDir "latest.txt"), $manifest, [System.Text.UTF8Encoding]::new($false))
+            git add latest.txt
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            git commit -m "chore(app-channel): update latest manifest to $ver"
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+            $remoteUrl = "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+            git remote add origin $remoteUrl
+            git push --force origin app-channel
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          } finally {
+            Pop-Location
+          }
+
+          $header = @"
+          Install or update to **$tag** using [**ClashOfClankerSetup.exe**](https://github.com/parm2006/ClashofClanker/releases/download/setup/ClashOfClankerSetup.exe) — it automatically downloads and SHA-256 verifies this release while preserving your ``config.ini``.
+
+          [Homepage](https://parm2006.github.io/ClashofClanker/) · [All Guides](https://parm2006.github.io/ClashofClanker/guides/) · [All Releases](https://github.com/parm2006/ClashofClanker/releases)
+          "@
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release edit $tag --title "Clash of Clanker $tag" --notes $header --latest=false
+          } else {
+            gh release create $tag --title "Clash of Clanker $tag" --notes $header --generate-notes --latest=false
+          }
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+          # Re-affirm setup release stays pinned as Latest
+          gh release edit setup --latest=true
+          if ($LASTEXITCODE -ne 0) { exit 1 }

@@ -25,6 +25,6 @@ Free, open-source clash bot for Windows updated for the current Clash of Clans U
 
 - [Setup, Hotkeys & Troubleshooting](docs/Tutorial.md) · [Building from Source](docs/Tutorial.md#running-or-building-from-source-developers)
 - [Homepage](https://parm2006.github.io/ClashofClanker/) · [All Guides](https://parm2006.github.io/ClashofClanker/guides/) · [Google Play Games Guide](https://parm2006.github.io/ClashofClanker/guides/google-play-games/) · [BlueStacks 5 Guide](https://parm2006.github.io/ClashofClanker/guides/bluestacks/) · [MyBot Alternative](https://parm2006.github.io/ClashofClanker/guides/mybot-alternative/) · [Auto-Farm & Upgrades](https://parm2006.github.io/ClashofClanker/guides/auto-farm-upgrades/)
-- [Latest Releases](https://github.com/parm2006/ClashofClanker/releases/latest) · [Report an Issue](https://github.com/parm2006/ClashofClanker/issues) · [GNU GPL v3](LICENSE)
+- [All Releases](https://github.com/parm2006/ClashofClanker/releases) · [Report an Issue](https://github.com/parm2006/ClashofClanker/issues) · [GNU GPL v3](LICENSE)
 
 **Botting violates Supercell’s Terms of Service and can lead to a temporary suspension or permanent ban.**

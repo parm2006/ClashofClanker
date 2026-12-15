@@ -203,89 +203,93 @@ std::wstring FormatWin32Error(unsigned long errorCode) {
     return result;
 }
 
-bool ParseSha256ForFile(const std::string& sumsText,
-                        const std::string& targetFilename,
-                        std::string& outHexLower) {
-    outHexLower.clear();
-    if (targetFilename.empty()) {
-        return false;
-    }
-    const std::string targetLower = ToLowerAscii(targetFilename);
+bool ParseChannelManifest(const std::string& text,
+                          std::wstring& outVersion,
+                          std::wstring& outUrl,
+                          std::string& outSha256HexLower) {
+    outVersion.clear();
+    outUrl.clear();
+    outSha256HexLower.clear();
 
     size_t pos = 0;
-    if (sumsText.size() >= 3 &&
-        static_cast<unsigned char>(sumsText[0]) == 0xEF &&
-        static_cast<unsigned char>(sumsText[1]) == 0xBB &&
-        static_cast<unsigned char>(sumsText[2]) == 0xBF) {
+    if (text.size() >= 3 &&
+        static_cast<unsigned char>(text[0]) == 0xEF &&
+        static_cast<unsigned char>(text[1]) == 0xBB &&
+        static_cast<unsigned char>(text[2]) == 0xBF) {
         pos = 3;
     }
 
-    while (pos < sumsText.size()) {
-        size_t end = sumsText.find('\n', pos);
+    auto trimAscii = [](std::string s) {
+        while (!s.empty() && (s.back() == '\r' || s.back() == ' ' || s.back() == '\t')) {
+            s.pop_back();
+        }
+        size_t start = 0;
+        while (start < s.size() && (s[start] == ' ' || s[start] == '\t')) {
+            ++start;
+        }
+        return s.substr(start);
+    };
+
+    std::string rawVer, rawUrl, rawSha;
+    while (pos < text.size()) {
+        size_t end = text.find('\n', pos);
         if (end == std::string::npos) {
-            end = sumsText.size();
+            end = text.size();
         }
-        std::string line = sumsText.substr(pos, end - pos);
+        std::string line = trimAscii(text.substr(pos, end - pos));
         pos = end + 1;
-
-        while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) {
-            line.pop_back();
-        }
-        size_t firstNonWs = 0;
-        while (firstNonWs < line.size() && (line[firstNonWs] == ' ' || line[firstNonWs] == '\t')) {
-            ++firstNonWs;
-        }
-        if (firstNonWs >= line.size()) {
+        if (line.empty()) {
             continue;
         }
-        line = line.substr(firstNonWs);
-
-        size_t ws = line.find_first_of(" \t");
-        if (ws == std::string::npos) {
+        size_t eq = line.find('=');
+        if (eq == std::string::npos) {
             continue;
         }
-        std::string hashPart = line.substr(0, ws);
-        std::string hashLower;
-        if (!IsHexString(hashPart, hashLower)) {
-            continue;
-        }
-
-        size_t nameStart = line.find_first_not_of(" \t*", ws);
-        if (nameStart == std::string::npos) {
-            continue;
-        }
-        std::string filePart = line.substr(nameStart);
-        // Strip optional leading ./ or folder prefix if present.
-        size_t slashPos = filePart.find_last_of("/\\");
-        std::string basePart = (slashPos == std::string::npos) ? filePart : filePart.substr(slashPos + 1);
-        if (ToLowerAscii(filePart) == targetLower || ToLowerAscii(basePart) == targetLower) {
-            outHexLower = hashLower;
-            return true;
+        std::string key = ToLowerAscii(trimAscii(line.substr(0, eq)));
+        std::string val = trimAscii(line.substr(eq + 1));
+        if (key == "version") {
+            rawVer = val;
+        } else if (key == "url") {
+            rawUrl = val;
+        } else if (key == "sha256") {
+            rawSha = val;
         }
     }
 
-    return false;
-}
-
-std::wstring ExtractReleaseTagFromUrl(const std::wstring& url) {
-    const std::wstring marker = L"/releases/download/";
-    size_t idx = url.find(marker);
-    if (idx == std::wstring::npos) {
-        return L"";
+    if (rawVer.empty() || rawUrl.empty() || rawSha.empty()) {
+        return false;
     }
-    size_t tagStart = idx + marker.size();
-    size_t tagEnd = url.find(L'/', tagStart);
-    if (tagEnd == std::wstring::npos || tagEnd <= tagStart) {
-        return L"";
+    if (!IsHexString(rawSha, outSha256HexLower)) {
+        outSha256HexLower.clear();
+        return false;
     }
-    std::wstring tag = url.substr(tagStart, tagEnd - tagStart);
-    // Guard against path traversal characters in redirected tag strings.
-    for (wchar_t ch : tag) {
-        if (ch == L'?' || ch == L'#' || ch == L'\\' || ch <= 0x1F) {
-            return L"";
+    if (!Utf8ToWide(rawVer, outVersion) || !Utf8ToWide(rawUrl, outUrl)) {
+        outVersion.clear();
+        outUrl.clear();
+        outSha256HexLower.clear();
+        return false;
+    }
+    for (wchar_t ch : outVersion) {
+        if (ch < 0x20 || ch == L'<' || ch == L'>' || ch == L'\"') {
+            return false;
         }
     }
-    return tag;
+
+    const std::wstring allowedPrefix(kAllowedPayloadUrlPrefix);
+    if (outUrl.size() <= allowedPrefix.size() ||
+        outUrl.compare(0, allowedPrefix.size(), allowedPrefix) != 0) {
+        outVersion.clear();
+        outUrl.clear();
+        outSha256HexLower.clear();
+        return false;
+    }
+    for (wchar_t ch : outUrl) {
+        if (ch <= 0x20) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 std::wstring StripLeadingV(const std::wstring& tag) {
@@ -683,56 +687,41 @@ bool HttpGetBytes(const std::wstring& url,
     return true;
 }
 
-bool DownloadAndVerifyLatestRelease(std::vector<uint8_t>& outZipBytes,
+bool DownloadAndVerifyLatestRelease(std::vector<uint8_t>& outPkgBytes,
                                     std::wstring& outVersion,
                                     const ProgressCallback& onProgress,
                                     const std::atomic<bool>* cancelFlag,
                                     std::wstring& outError) {
-    outZipBytes.clear();
+    outPkgBytes.clear();
     outVersion.clear();
 
     if (onProgress) {
-        onProgress(5, 100, L"Checking latest release checksums...");
+        onProgress(5, 100, L"Checking latest release channel...");
     }
 
-    std::vector<uint8_t> sumsBytes;
+    std::vector<uint8_t> manifestBytes;
     std::vector<std::wstring> redirects;
-    if (!HttpGetBytes(kChecksumsUrl, sumsBytes, redirects, kMaxChecksumsBytes, nullptr, cancelFlag, outError)) {
+    if (!HttpGetBytes(kChannelManifestUrl, manifestBytes, redirects, kMaxManifestBytes, nullptr, cancelFlag, outError)) {
         return false;
     }
 
-    std::wstring tag;
-    for (const auto& redirUrl : redirects) {
-        std::wstring candidate = ExtractReleaseTagFromUrl(redirUrl);
-        if (!candidate.empty()) {
-            tag = candidate;
-            break;
-        }
-    }
-    if (!tag.empty()) {
-        outVersion = StripLeadingV(tag);
-    } else {
-        outVersion = L"latest";
-    }
-
-    std::string sumsText(reinterpret_cast<const char*>(sumsBytes.data()), sumsBytes.size());
+    std::string manifestText(reinterpret_cast<const char*>(manifestBytes.data()), manifestBytes.size());
+    std::wstring parsedVersion;
+    std::wstring payloadUrl;
     std::string expectedHex;
-    if (!ParseSha256ForFile(sumsText, kPortableName, expectedHex)) {
-        outError = L"SHA256SUMS.txt did not contain a valid digest for ClashOfClanker-Portable.zip.";
+    if (!ParseChannelManifest(manifestText, parsedVersion, payloadUrl, expectedHex)) {
+        outError = L"Release channel manifest (latest.txt) is missing or invalid.";
         return false;
     }
 
-    // Use the pinned tag discovered alongside SHA256SUMS.txt so release race conditions cannot mismatch hashes.
-    std::wstring zipUrl = tag.empty()
-        ? std::wstring(kPortableLatestFallbackUrl)
-        : (std::wstring(kPortableBaseUrlPrefix) + tag + L"/" + L"ClashOfClanker-Portable.zip");
+    outVersion = StripLeadingV(parsedVersion);
+    std::wstring verLabel = outVersion.empty() ? L"latest" : (L"v" + outVersion);
 
     if (onProgress) {
-        std::wstring verLabel = tag.empty() ? L"latest" : tag;
         onProgress(10, 100, L"Downloading Clash of Clanker " + verLabel + L"...");
     }
 
-    std::vector<std::wstring> zipRedirects;
+    std::vector<std::wstring> pkgRedirects;
     auto dlProgress = [&](uint64_t done, uint64_t total, const std::wstring&) {
         if (!onProgress) {
             return;
@@ -749,16 +738,16 @@ bool DownloadAndVerifyLatestRelease(std::vector<uint8_t>& outZipBytes,
         if (total > 0) {
             double mbTotal = static_cast<double>(total) / (1024.0 * 1024.0);
             swprintf_s(msg, L"Downloading Clash of Clanker (%s)... %.2f / %.2f MB",
-                       tag.empty() ? L"latest" : tag.c_str(), mbDone, mbTotal);
+                       verLabel.c_str(), mbDone, mbTotal);
         } else {
             swprintf_s(msg, L"Downloading Clash of Clanker (%s)... %.2f MB",
-                       tag.empty() ? L"latest" : tag.c_str(), mbDone);
+                       verLabel.c_str(), mbDone);
         }
         onProgress(pct, 100, msg);
     };
 
-    if (!HttpGetBytes(zipUrl, outZipBytes, zipRedirects, kMaxPortableZipBytes, dlProgress, cancelFlag, outError)) {
-        outZipBytes.clear();
+    if (!HttpGetBytes(payloadUrl, outPkgBytes, pkgRedirects, kMaxPackageBytes, dlProgress, cancelFlag, outError)) {
+        outPkgBytes.clear();
         return false;
     }
 
@@ -767,17 +756,17 @@ bool DownloadAndVerifyLatestRelease(std::vector<uint8_t>& outZipBytes,
     }
 
     std::string actualHex;
-    if (!ComputeSha256Hex(outZipBytes.data(), outZipBytes.size(), actualHex, outError)) {
-        outZipBytes.clear();
+    if (!ComputeSha256Hex(outPkgBytes.data(), outPkgBytes.size(), actualHex, outError)) {
+        outPkgBytes.clear();
         return false;
     }
 
     if (actualHex != expectedHex) {
-        outZipBytes.clear();
+        outPkgBytes.clear();
         std::wstring expW, actW;
         Utf8ToWide(expectedHex, expW);
         Utf8ToWide(actualHex, actW);
-        outError = L"SHA-256 verification failed for ClashOfClanker-Portable.zip.\nExpected: " +
+        outError = L"SHA-256 verification failed for downloaded app package.\nExpected: " +
                    expW + L"\nActual:   " + actW;
         return false;
     }
@@ -785,14 +774,14 @@ bool DownloadAndVerifyLatestRelease(std::vector<uint8_t>& outZipBytes,
     return true;
 }
 
-bool ExtractPortableZipToDir(const uint8_t* zipData,
-                             size_t zipSize,
-                             const std::wstring& installDir,
-                             const ProgressCallback& onProgress,
-                             const std::atomic<bool>* cancelFlag,
-                             std::wstring& outError) {
-    if (!zipData || zipSize == 0) {
-        outError = L"Archive buffer is empty.";
+bool ExtractPackageToDir(const uint8_t* pkgData,
+                         size_t pkgSize,
+                         const std::wstring& installDir,
+                         const ProgressCallback& onProgress,
+                         const std::atomic<bool>* cancelFlag,
+                         std::wstring& outError) {
+    if (!pkgData || pkgSize == 0) {
+        outError = L"Package buffer is empty.";
         return false;
     }
 
@@ -802,8 +791,8 @@ bool ExtractPortableZipToDir(const uint8_t* zipData,
     }
 
     mz_zip_archive zip{};
-    if (!mz_zip_reader_init_mem(&zip, zipData, zipSize, 0)) {
-        outError = L"Downloaded ZIP archive is corrupt or unreadable.";
+    if (!mz_zip_reader_init_mem(&zip, pkgData, pkgSize, 0)) {
+        outError = L"Downloaded package is corrupt or unreadable.";
         return false;
     }
 

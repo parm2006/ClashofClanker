@@ -1,6 +1,6 @@
 # Clash of Clanker Setup & Controls
 
-[README](../README.md) · [Homepage](https://parm2006.github.io/ClashofClanker/) · [All Guides](https://parm2006.github.io/ClashofClanker/guides/) · [Latest Releases](https://github.com/parm2006/ClashofClanker/releases/latest) · [Video Tutorial (older UI)](https://youtu.be/OE67o9Qc3Jw)
+[README](../README.md) · [Homepage](https://parm2006.github.io/ClashofClanker/) · [All Guides](https://parm2006.github.io/ClashofClanker/guides/) · [All Releases](https://github.com/parm2006/ClashofClanker/releases) · [Video Tutorial (older UI)](https://youtu.be/OE67o9Qc3Jw)
 
 ## Requirements
 

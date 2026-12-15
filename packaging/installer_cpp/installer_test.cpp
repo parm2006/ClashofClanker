@@ -67,27 +67,37 @@ void RemoveTree(const std::wstring& path) {
     RemoveDirectoryW(path.c_str());
 }
 
-void TestSha256Parsing() {
+void TestManifestParsing() {
+    std::wstring ver, url;
     std::string hex;
 
     const std::string valid =
         "\xEF\xBB\xBF"
-        "44C1B754D01AFE6C37063330E0323A0114E40D1CE24F8B648AA4693BE66E68F2  ClashOfClanker-Setup.exe\r\n"
-        "E7DF6781E47CF8781E76F9146857793C6109CBCD0F89BC865C0964F3DBE8A8FF  ClashOfClanker-Portable.zip\r\n";
-    CHECK(coc_installer::ParseSha256ForFile(valid, "ClashOfClanker-Portable.zip", hex));
-    CHECK(hex == "e7df6781e47cf8781e76f9146857793c6109cbcd0f89bc865c0964f3dbe8a8ff");
+        "version=3.0.2\r\n"
+        "url=https://raw.githubusercontent.com/parm2006/ClashofClanker/5de131cd3545b3e1489e9a0f537142ddb709e419/ClashOfClanker.pkg\r\n"
+        "sha256=BBCA4ED203B83A66E19DEA3A757535D178D1A2D4C4E5C0D2DDC8076FDCEB5C03\r\n";
+    CHECK(coc_installer::ParseChannelManifest(valid, ver, url, hex));
+    CHECK(ver == L"3.0.2");
+    CHECK(coc_installer::StripLeadingV(L"v3.0.2") == L"3.0.2");
+    CHECK(url == L"https://raw.githubusercontent.com/parm2006/ClashofClanker/5de131cd3545b3e1489e9a0f537142ddb709e419/ClashOfClanker.pkg");
+    CHECK(hex == "bbca4ed203b83a66e19dea3a757535d178d1a2d4c4e5c0d2ddc8076fdceb5c03");
 
-    CHECK(!coc_installer::ParseSha256ForFile(valid, "Missing.zip", hex));
-    const std::string badLen = "abcd  ClashOfClanker-Portable.zip\n";
-    CHECK(!coc_installer::ParseSha256ForFile(badLen, "ClashOfClanker-Portable.zip", hex));
-}
+    const std::string untrustedHost =
+        "version=3.0.2\n"
+        "url=https://evil.example/ClashOfClanker.pkg\n"
+        "sha256=bbca4ed203b83a66e19dea3a757535d178d1a2d4c4e5c0d2ddc8076fdceb5c03\n";
+    CHECK(!coc_installer::ParseChannelManifest(untrustedHost, ver, url, hex));
 
-void TestTagExtraction() {
-    std::wstring tag = coc_installer::ExtractReleaseTagFromUrl(
-        L"https://github.com/parm2006/ClashofClanker/releases/download/v3.0.2/SHA256SUMS.txt");
-    CHECK(tag == L"v3.0.2");
-    CHECK(coc_installer::StripLeadingV(tag) == L"3.0.2");
-    CHECK(coc_installer::ExtractReleaseTagFromUrl(L"https://example.com/no-tag") == L"");
+    const std::string badSha =
+        "version=3.0.2\n"
+        "url=https://raw.githubusercontent.com/parm2006/ClashofClanker/abc/ClashOfClanker.pkg\n"
+        "sha256=abcd\n";
+    CHECK(!coc_installer::ParseChannelManifest(badSha, ver, url, hex));
+
+    const std::string missingField =
+        "version=3.0.2\n"
+        "sha256=bbca4ed203b83a66e19dea3a757535d178d1a2d4c4e5c0d2ddc8076fdceb5c03\n";
+    CHECK(!coc_installer::ParseChannelManifest(missingField, ver, url, hex));
 }
 
 void TestNistSha256() {
@@ -154,23 +164,23 @@ void TestLiveGitHubDownloadAndExtract() {
         }
     }
 
-    std::vector<uint8_t> zipBytes;
+    std::vector<uint8_t> pkgBytes;
     std::wstring version;
     bool dlOk = coc_installer::DownloadAndVerifyLatestRelease(
-        zipBytes, version, nullptr, nullptr, err);
+        pkgBytes, version, nullptr, nullptr, err);
     CHECK(dlOk);
     if (!dlOk) {
         std::fwprintf(stderr, L"Live download error: %s\n", err.c_str());
         RemoveTree(testDir);
         return;
     }
-    CHECK(!zipBytes.empty());
+    CHECK(!pkgBytes.empty());
     CHECK(!version.empty());
-    std::wprintf(L"Live verified latest release version=%s, zipBytes=%zu\n",
-                 version.c_str(), zipBytes.size());
+    std::wprintf(L"Live verified app-channel version=%s, pkgBytes=%zu\n",
+                 version.c_str(), pkgBytes.size());
 
-    bool extOk = coc_installer::ExtractPortableZipToDir(
-        zipBytes.data(), zipBytes.size(), testDir, nullptr, nullptr, err);
+    bool extOk = coc_installer::ExtractPackageToDir(
+        pkgBytes.data(), pkgBytes.size(), testDir, nullptr, nullptr, err);
     CHECK(extOk);
     if (!extOk) {
         std::fwprintf(stderr, L"Extraction error: %s\n", err.c_str());
@@ -205,8 +215,7 @@ void TestLiveGitHubDownloadAndExtract() {
 }  // namespace
 
 int main() {
-    TestSha256Parsing();
-    TestTagExtraction();
+    TestManifestParsing();
     TestNistSha256();
     TestZipPathSafety();
     TestLiveGitHubDownloadAndExtract();
@@ -215,6 +224,6 @@ int main() {
         std::fprintf(stderr, "FAILED %d check(s).\n", gFailures);
         return 1;
     }
-    std::printf("PASS: all C++ web installer unit and live release verification checks passed.\n");
+    std::printf("PASS: all C++ setup unit and live app-channel verification checks passed.\n");
     return 0;
 }
