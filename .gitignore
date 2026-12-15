@@ -22,3 +22,5 @@ src/vision_rs/target/
 # Local documentation & design specs
 docs/
 !docs/Tutorial.md
+
+# Milestone checkpoint: Functional Bot 3.0
