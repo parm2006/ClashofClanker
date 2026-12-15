@@ -225,7 +225,17 @@
           <span class="h1-sub">Free, open-source Clash of Clans bot for Windows — updated for the latest game UI.</span>
         </h1>
         <p class="intro-detail">Auto-farm and auto-upgrade your Main Village completely in the background via ADB (no key systems, no paywall, and no game file modification), leaving your mouse and keyboard free.</p>
-        <a class="button" href="#setup">Set up on Windows <span aria-hidden="true">&#8595;</span></a>
+        <div class="hero-actions">
+          <a class="button" href="https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClanker-Setup.exe">Download for Windows (~6&nbsp;MB) <span aria-hidden="true">&#8595;</span></a>
+          <a class="button button-secondary" href="#setup">4-step setup <span aria-hidden="true">&#8595;</span></a>
+        </div>
+        <div class="hero-quick-links" aria-label="Quick guides">
+          <span>Quick guides:</span>
+          <a class="quick-pill" href="guides/google-play-games/">Google Play Games &#8594;</a>
+          <a class="quick-pill" href="guides/bluestacks/">BlueStacks 5 &#8594;</a>
+          <a class="quick-pill" href="guides/mybot-alternative/">vs. MyBot &#8594;</a>
+          <a class="quick-pill" href="guides/auto-farm-upgrades/">Farming &amp; Upgrades &#8594;</a>
+        </div>
       </div>
       <aside class="risk" aria-labelledby="risk-title">
         <span class="risk-icon" aria-hidden="true">!</span>
@@ -277,8 +287,8 @@
           <ol class="cycle" role="list" aria-label="Main Village cycle">
             <li>Collect</li><li>Check upgrades</li><li>Find a match</li><li>Deploy</li><li>Return home</li>
           </ol>
-          <p>Collects from your calibrated collectors, checks storage thresholds for builder and lab upgrades, and can upgrade walls when enabled. Auto-upgrade selects from Supercell’s in-game <strong>Recommended Upgrades</strong> list and <strong>skips Heroes by default</strong> (with an optional <strong>Allow Hero Upgrades</strong> toggle in Settings).</p>
-          <p>Works with any army, though spam-friendly comps like <strong>Mass Dragons</strong> work best since deployment sweeps calibrated lines rather than smart targeting. With loot search enabled, a base is accepted when either Gold or Elixir meets your minimum. Choose <strong>No upgrades</strong> to turn automatic upgrades off.</p>
+          <p>Collects from your calibrated collectors, checks storage thresholds for builder and lab upgrades, and can upgrade walls when enabled. Auto-upgrade selects from Supercell’s in-game <a href="guides/auto-farm-upgrades/">Recommended Upgrades</a> list and <strong>skips Heroes by default</strong> (with an optional <strong>Allow Hero Upgrades</strong> toggle in Settings).</p>
+          <p>Works with any army, though spam-friendly comps like <strong>Mass Dragons</strong> work best since deployment sweeps calibrated lines rather than smart targeting. With <a href="guides/auto-farm-upgrades/">loot search</a> enabled, a base is accepted when either Gold or Elixir meets your minimum. Choose <strong>No upgrades</strong> to turn automatic upgrades off.</p>
         </div>
       </div>
 
@@ -319,11 +329,11 @@
         </figure>
         <figure class="shot">
           <img src="assets/gui-farming.png" width="464" height="634" loading="lazy" decoding="async" alt="Clash of Clanker Farming tab showing Gold and Elixir minimum loot search limits, Auto Wall Upgrade toggle, and calibrated collector count.">
-          <figcaption><strong>Farming</strong> — Set Gold/Elixir minimums (either one accepts a base), toggle wall upgrades, and verify collector count.</figcaption>
+          <figcaption><strong>Farming</strong> — Set Gold/Elixir minimums (either one accepts a base), toggle wall upgrades, and verify collector count. <a href="guides/auto-farm-upgrades/">Farming tab guide &#8594;</a></figcaption>
         </figure>
         <figure class="shot">
           <img src="assets/gui-settings.png" width="464" height="634" loading="lazy" decoding="async" alt="Clash of Clanker Settings tab showing No upgrades, Allow Hero Upgrades, Battle Load Delay, randomization offsets, and troop click counts.">
-          <figcaption><strong>Settings</strong> — Toggle No upgrades or Allow Hero Upgrades, tune battle load delay, offsets, and troop click counts.</figcaption>
+          <figcaption><strong>Settings</strong> — Toggle No upgrades or Allow Hero Upgrades, tune battle load delay, offsets, and troop click counts. <a href="guides/auto-farm-upgrades/">Upgrade &amp; timing guide &#8594;</a></figcaption>
         </figure>
       </div>
     </section>
@@ -331,7 +341,7 @@
     <section class="wrap compare" id="compare" aria-labelledby="compare-title">
       <header class="section-heading">
         <h2 id="compare-title">How Clash of Clanker compares</h2>
-        <a class="arrow-link" href="guides/mybot-alternative/">Full MyBot alternative comparison <span aria-hidden="true">&#8599;</span></a>
+        <a class="pill-link" href="guides/mybot-alternative/">Read full MyBot comparison <span aria-hidden="true">&#8594;</span></a>
       </header>
       <div class="table-wrap">
         <table class="compare-table">
@@ -404,14 +414,14 @@
             <p>Install Clash of Clans in one of these emulators (Google Play Games Developer Emulator or BlueStacks recommended):</p>
             <ul class="emulators">
               <li>
-                <a href="guides/google-play-games/">Google Play Games Developer Emulator</a>
+                <a href="https://developer.android.com/games/playgames/emulator">Google Play Games Developer Emulator <span aria-hidden="true">&#8599;</span></a>
                 <span class="emu-badge recommended">Recommended</span>
-                <span class="emu-hint">ADB built in at <code>localhost:6520</code>. Regular Play Games app is unsupported.</span>
+                <span class="emu-hint">ADB built in at <code>localhost:6520</code>. Regular Play Games app is unsupported. <a class="emu-guide-link" href="guides/google-play-games/">Open Google Play Games setup guide &#8594;</a></span>
               </li>
               <li>
-                <a href="guides/bluestacks/">BlueStacks 5</a>
+                <a href="https://www.bluestacks.com/">BlueStacks 5 <span aria-hidden="true">&#8599;</span></a>
                 <span class="emu-badge recommended">Recommended</span>
-                <span class="emu-hint">Enable ADB in Settings → Advanced. Default <code>127.0.0.1:5555</code>.</span>
+                <span class="emu-hint">Enable ADB in Settings → Advanced. Default <code>127.0.0.1:5555</code>. <a class="emu-guide-link" href="guides/bluestacks/">Open BlueStacks 5 setup guide &#8594;</a></span>
               </li>
               <li>
                 <a href="https://github.com/Goribesh/Habumi">Habumi <span aria-hidden="true">&#8599;</span></a>
@@ -444,7 +454,7 @@
             <li>
               <div>
                 <h3>Connect your emulator</h3>
-                <p>Open Clash of Clans and launch <strong>Clash of Clanker</strong>. In the <strong>Control</strong> tab, match <strong>Target Window Title</strong> to your emulator window (used during calibration). In the <strong>ADB</strong> tab, select your emulator, verify the serial, and click <strong>Test Connection</strong>.</p>
+                <p>Open Clash of Clans and launch <strong>Clash of Clanker</strong>. In the <strong>Control</strong> tab, match <strong>Target Window Title</strong> to your emulator window (used during calibration). In the <strong>ADB</strong> tab, select your emulator (<a href="guides/google-play-games/">Google Play Games <code>localhost:6520</code></a> or <a href="guides/bluestacks/">BlueStacks 5 <code>127.0.0.1:5555</code></a>), verify the serial, and click <strong>Test Connection</strong>.</p>
               </div>
             </li>
             <li>
@@ -456,7 +466,7 @@
             <li>
               <div>
                 <h3>Watch the first cycle</h3>
-                <p>Review <strong>Farming</strong> and <strong>Settings</strong>, return to your village home screen, and click <strong>Start Bot</strong> (<kbd>Ctrl + Shift + F1</kbd>). Watch the Activity Log for the first run and use <strong>Pause Bot</strong> (<kbd>Ctrl + Shift + F2</kbd>) anytime.</p>
+                <p>Review the <a href="guides/auto-farm-upgrades/">Farming and Settings guide</a>, return to your village home screen, and click <strong>Start Bot</strong> (<kbd>Ctrl + Shift + F1</kbd>). Watch the Activity Log for the first run and use <strong>Pause Bot</strong> (<kbd>Ctrl + Shift + F2</kbd>) anytime.</p>
               </div>
             </li>
           </ol>
@@ -467,33 +477,33 @@
     <section class="wrap guides" id="guides" aria-labelledby="guides-title">
       <header class="section-heading">
         <h2 id="guides-title">Setup &amp; strategy guides</h2>
-        <p>Step-by-step walkthroughs for your emulator, farming thresholds, and hero-safe upgrades.</p>
+        <a class="pill-link" href="guides/">View all guides <span aria-hidden="true">&#8594;</span></a>
       </header>
       <div class="guide-grid">
-        <article class="guide-card">
+        <a class="guide-card" href="guides/google-play-games/">
           <span class="guide-kicker">Emulator Guide</span>
           <h3>Google Play Games Developer Emulator Setup</h3>
           <p>Why the Developer Emulator is required instead of the consumer Play Games app, how to approve ADB on <code>localhost:6520</code>, and background run tips.</p>
-          <a href="guides/google-play-games/">Read the Google Play Games bot guide <span aria-hidden="true">&#8599;</span></a>
-        </article>
-        <article class="guide-card">
+          <span class="guide-cta-label">Open Play Games guide <span aria-hidden="true">&#8594;</span></span>
+        </a>
+        <a class="guide-card" href="guides/bluestacks/">
           <span class="guide-kicker">Emulator Guide</span>
           <h3>BlueStacks 5 Background ADB Setup</h3>
           <p>Turn on Android Debug Bridge in BlueStacks Settings, find your <code>127.0.0.1:5555</code> port, and set exact viewport bounds during calibration.</p>
-          <a href="guides/bluestacks/">Read the BlueStacks 5 ADB guide <span aria-hidden="true">&#8599;</span></a>
-        </article>
-        <article class="guide-card">
+          <span class="guide-cta-label">Open BlueStacks 5 guide <span aria-hidden="true">&#8594;</span></span>
+        </a>
+        <a class="guide-card" href="guides/mybot-alternative/">
           <span class="guide-kicker">Comparison</span>
           <h3>Free MyBot.run Alternative for the Updated UI</h3>
           <p>Compare legacy open-source bots, paid key-system macros, and Clash of Clanker’s Rust OCR + background ADB approach—including honest current limits.</p>
-          <a href="guides/mybot-alternative/">Compare Clash of Clanker vs. MyBot <span aria-hidden="true">&#8599;</span></a>
-        </article>
-        <article class="guide-card">
+          <span class="guide-cta-label">Open MyBot comparison <span aria-hidden="true">&#8594;</span></span>
+        </a>
+        <a class="guide-card" href="guides/auto-farm-upgrades/">
           <span class="guide-kicker">Strategy &amp; Settings</span>
           <h3>Loot Search, Mass Dragons &amp; Hero-Safe Upgrades</h3>
           <p>Configure Gold/Elixir minimums, 4-line sweep clearance, Recommended Upgrades with Heroes skipped by default, and Auto Wall Upgrade.</p>
-          <a href="guides/auto-farm-upgrades/">Configure auto-farm and upgrades <span aria-hidden="true">&#8599;</span></a>
-        </article>
+          <span class="guide-cta-label">Open Auto-Farm guide <span aria-hidden="true">&#8594;</span></span>
+        </a>
       </div>
     </section>
 
@@ -509,7 +519,7 @@
         </details>
         <details>
           <summary>Is this a free MyBot.run alternative that works on the updated Clash of Clans UI?</summary>
-          <p>Yes. Clash of Clanker is built for the updated Clash of Clans interface and runs Main Village auto-farming and auto-upgrades completely free under GNU GPLv3—with no subscriptions, key systems, or daily time caps.</p>
+          <p>Yes. Clash of Clanker is built for the updated Clash of Clans interface and runs Main Village auto-farming and auto-upgrades completely free under GNU GPLv3—with no subscriptions, key systems, or daily time caps. <a href="guides/mybot-alternative/">Read the full MyBot comparison &#8594;</a></p>
         </details>
         <details>
           <summary>Is Clash of Clanker safe from malware, key systems, or memory injection?</summary>
@@ -517,7 +527,7 @@
         </details>
         <details>
           <summary>Which army composition should I use?</summary>
-          <p>The bot works with any army, but it deploys along your four calibrated lines rather than smart targeting. Easy spam armies like <strong>Mass Dragons</strong> give the most consistent results.</p>
+          <p>The bot works with any army, but it deploys along your four calibrated lines rather than smart targeting. Easy spam armies like <strong>Mass Dragons</strong> give the most consistent results. <a href="guides/auto-farm-upgrades/">See deployment &amp; farming tips &#8594;</a></p>
         </details>
         <details>
           <summary>Does it block my mouse or keyboard while running?</summary>
@@ -525,11 +535,11 @@
         </details>
         <details>
           <summary>How does auto-upgrade choose what to upgrade?</summary>
-          <p>When your calibrated storage thresholds fill up, the bot reads Supercell’s in-game <strong>Recommended Upgrades</strong> drawer and picks the top eligible item. Heroes are skipped by default so you keep them available for farming—check <strong>Allow Hero Upgrades</strong> in Settings to disable the hero filter, or enable <strong>No upgrades</strong> to turn auto-upgrades off completely.</p>
+          <p>When your calibrated storage thresholds fill up, the bot reads Supercell’s in-game <strong>Recommended Upgrades</strong> drawer and picks the top eligible item. Heroes are skipped by default so you keep them available for farming—check <strong>Allow Hero Upgrades</strong> in Settings to disable the hero filter, or enable <strong>No upgrades</strong> to turn auto-upgrades off completely. <a href="guides/auto-farm-upgrades/">Read the upgrade &amp; hero-filter guide &#8594;</a></p>
         </details>
         <details>
           <summary>Which emulator should I install?</summary>
-          <p>Use <strong>Google Play Games Developer Emulator</strong> or <strong>BlueStacks 5</strong> first. Use <strong>Habumi</strong> only as a fallback if neither of those is supported on your PC (such as Windows on ARM laptops).</p>
+          <p>Use the <a href="guides/google-play-games/">Google Play Games Developer Emulator guide</a> or the <a href="guides/bluestacks/">BlueStacks 5 guide</a> first. Use <strong>Habumi</strong> only as a fallback if neither of those is supported on your PC (such as Windows on ARM laptops).</p>
         </details>
         <details>
           <summary>What requires recalibration, and how do I keep settings when updating?</summary>
