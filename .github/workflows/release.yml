@@ -24,13 +24,17 @@ jobs:
       - name: Install AutoHotkey v2 (with Ahk2Exe)
         shell: pwsh
         run: |
-          winget install --id AutoHotkey.AutoHotkey --exact --silent --accept-package-agreements --accept-source-agreements
-          $compiler = "C:\Program Files\AutoHotkey\Compiler\Ahk2Exe.exe"
-          if (!(Test-Path $compiler)) {
-            $zip = "$env:TEMP\ahk2exe.zip"
-            Invoke-WebRequest -Uri "https://github.com/AutoHotkey/Ahk2Exe/releases/latest/download/Ahk2Exe.zip" -OutFile $zip
-            New-Item -ItemType Directory -Force -Path "C:\Program Files\AutoHotkey\Compiler" | Out-Null
-            Expand-Archive -Path $zip -DestinationPath "C:\Program Files\AutoHotkey\Compiler" -Force
+          $ahkDir = "C:\Program Files\AutoHotkey\v2"
+          $compDir = "C:\Program Files\AutoHotkey\Compiler"
+          New-Item -ItemType Directory -Force -Path $ahkDir, $compDir | Out-Null
+          $ahkZip = "$env:TEMP\ahk-v2.zip"
+          Invoke-WebRequest -Uri "https://www.autohotkey.com/download/ahk-v2.zip" -OutFile $ahkZip
+          Expand-Archive -Path $ahkZip -DestinationPath $ahkDir -Force
+          $compZip = "$env:TEMP\ahk2exe.zip"
+          Invoke-WebRequest -Uri "https://github.com/AutoHotkey/Ahk2Exe/releases/latest/download/Ahk2Exe.zip" -OutFile $compZip
+          Expand-Archive -Path $compZip -DestinationPath $compDir -Force
+          if (!(Test-Path "$ahkDir\AutoHotkey64.exe") -or !(Test-Path "$compDir\Ahk2Exe.exe")) {
+            throw "Failed to install AutoHotkey v2 / Ahk2Exe."
           }
 
       - name: Run Rust vision unit tests

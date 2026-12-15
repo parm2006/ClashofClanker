@@ -38,7 +38,6 @@ Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs c
 
 [Icons]
 Name: "{autoprograms}\Clash of Clanker"; Filename: "{app}\ClashOfClanker.exe"
-Name: "{autoprograms}\Clash of Clanker Visualizer"; Filename: "{app}\ClashOfClankerVisualizer.exe"
 Name: "{autodesktop}\Clash of Clanker"; Filename: "{app}\ClashOfClanker.exe"; Tasks: desktopicon
 
 [Run]
