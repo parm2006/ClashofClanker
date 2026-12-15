@@ -7,7 +7,7 @@
 - **Windows 10 or Windows 11 (64-bit).**
 - **An ADB-enabled Android emulator with Clash of Clans installed.** Recommended targets are [Google Play Games Developer Emulator](https://developer.android.com/games/playgames/emulator) or [BlueStacks 5](https://www.bluestacks.com/). [Habumi](https://github.com/Goribesh/Habumi) is supported as a fallback (for example on Windows on ARM PCs where the first two are unsupported). The regular Google Play Games desktop app is not the Developer Emulator.
 
-**No extra runtimes required:** The packaged Windows installer (`ClashOfClanker-Setup.exe`, ~3.2 MB) and portable ZIP (`ClashOfClanker-Portable.zip`) already bundle the compiled controller (`ClashOfClanker.exe`), standalone Rust vision engine (`bin/vision_hook.exe`), `bin/adb.exe`, OCR templates, and pinch helper APKs. You do **not** need AutoHotkey, Python, Rust, `uv`, or manual `PATH` edits.
+**No extra runtimes required:** The packaged Windows installer (`ClashOfClanker-Setup.exe`, ~6 MB) and portable ZIP (`ClashOfClanker-Portable.zip`) already bundle the compiled controller (`ClashOfClanker.exe`), standalone Rust vision engine (`bin/vision_hook.exe`), `bin/adb.exe`, OCR templates, and pinch helper APKs. You do **not** need AutoHotkey, Python, Rust, `uv`, or manual `PATH` edits.
 
 ## Quick start
 

@@ -3,16 +3,26 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Clash of Clanker | Open-source Clash of Clans bot for Windows</title>
-  <meta name="description" content="Clash of Clanker is a free, open-source Clash of Clans bot for Windows. Learn what it automates, which emulators it supports, and how to set it up with ADB.">
+  <title>Clash of Clanker | Free Clash of Clans Bot for Windows (Background ADB)</title>
+  <meta name="description" content="Free, open-source Clash of Clans auto-farm and auto-upgrade bot for Windows (updated CoC UI). Runs 100% in the background via ADB on BlueStacks and Google Play Games Developer Emulator — no key system, no paywall, and no Python install.">
   <meta name="theme-color" content="#f8f7ef">
+  <!-- Google Search Console: paste your verification meta tag below once verified -->
+  <!-- <meta name="google-site-verification" content="YOUR_VERIFICATION_TOKEN"> -->
+  <!-- Google Analytics 4: paste your gtag.js snippet below with your G-XXXXXXXXXX ID -->
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Clash of Clanker">
-  <meta property="og:description" content="A free, open-source Clash of Clans bot for Windows. See what it runs and how to set up your emulator.">
+  <meta property="og:site_name" content="Clash of Clanker">
+  <meta property="og:title" content="Clash of Clanker | Free Open-Source Clash of Clans Bot for Windows">
+  <meta property="og:description" content="100% free GPLv3 Clash of Clans farming and auto-upgrade bot for Windows. Runs completely in the background via ADB without stealing your mouse or modifying game files.">
   <link rel="canonical" href="https://parm2006.github.io/ClashofClanker/">
   <meta property="og:url" content="https://parm2006.github.io/ClashofClanker/">
-  <meta property="og:image" content="https://parm2006.github.io/ClashofClanker/assets/deployment-plate.webp">
+  <meta property="og:image" content="https://parm2006.github.io/ClashofClanker/assets/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Clash of Clanker — Free open-source Clash of Clans background ADB bot for Windows">
   <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Clash of Clanker | Free Clash of Clans Bot for Windows">
+  <meta name="twitter:description" content="Open-source Clash of Clans auto-farm and auto-upgrade bot for Windows. Background ADB mode for Google Play Games Dev Emulator &amp; BlueStacks — ~6 MB installer.">
+  <meta name="twitter:image" content="https://parm2006.github.io/ClashofClanker/assets/og-image.png">
   <link rel="icon" href="assets/mark.png" type="image/png">
   <link rel="stylesheet" href="style.css">
   <script type="application/ld+json">
@@ -20,13 +30,117 @@
       "@context": "https://schema.org",
       "@type": "SoftwareApplication",
       "name": "Clash of Clanker",
-      "operatingSystem": "Windows",
+      "url": "https://parm2006.github.io/ClashofClanker/",
+      "description": "Free, open-source (GPLv3) Clash of Clans auto-farm and auto-upgrade bot for Windows supporting the updated game UI in 100% background ADB mode.",
+      "operatingSystem": "Windows 10, Windows 11",
       "applicationCategory": "UtilitiesApplication",
+      "softwareVersion": "3.0.0",
       "isAccessibleForFree": true,
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      },
+      "softwareRequirements": "Windows 10/11 and an ADB-enabled Android emulator (Google Play Games Developer Emulator, BlueStacks 5, or Habumi)",
       "license": "https://www.gnu.org/licenses/gpl-3.0.html",
       "author": { "@type": "Person", "name": "parm2006", "url": "https://github.com/parm2006" },
       "sameAs": "https://github.com/parm2006/ClashofClanker",
-      "downloadUrl": "https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClanker-Setup.exe"
+      "codeRepository": "https://github.com/parm2006/ClashofClanker",
+      "releaseNotes": "https://github.com/parm2006/ClashofClanker/releases/latest",
+      "downloadUrl": "https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClanker-Setup.exe",
+      "screenshot": [
+        "https://parm2006.github.io/ClashofClanker/assets/gui-control.png",
+        "https://parm2006.github.io/ClashofClanker/assets/gui-farming.png",
+        "https://parm2006.github.io/ClashofClanker/assets/gui-settings.png"
+      ],
+      "featureList": [
+        "100% background ADB automation without stealing mouse or keyboard",
+        "Updated Clash of Clans UI loot OCR and collector farming",
+        "Automatic builder, laboratory, and wall upgrades via Recommended Upgrades",
+        "Optional hero skip filter so heroes stay available for farming",
+        "Supports Google Play Games Developer Emulator, BlueStacks 5, and Habumi",
+        "Self-contained ~6 MB Windows installer with bundled Rust vision engine and ADB"
+      ]
+    }
+  </script>
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Do I need AutoHotkey, Python, Rust, or ADB installed?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. Both ClashOfClanker-Setup.exe (~6 MB) and ClashOfClanker-Portable.zip are completely self-contained — they bundle the controller, standalone native Rust vision engine, and adb.exe. You only need a supported Android emulator with ADB turned on."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is this a free MyBot.run alternative that works on the updated Clash of Clans UI?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Clash of Clanker is actively built for the updated Clash of Clans interface and runs Main Village auto-farming and auto-upgrades with zero subscriptions, no key systems, and no daily time limits under GNU GPLv3."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Is Clash of Clanker safe from malware, key systems, or memory injection?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes for code transparency: every line is open-source (GPLv3) and releases are compiled publicly via GitHub Actions with SHA256 digests — no key systems, adware, or memory injection. It only sends standard ADB screenshots and taps without modifying game files, though any botting violates Supercell's Terms of Service and carries account ban risk."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Which army composition should I use?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "The bot works with any army, but it deploys along your four calibrated lines rather than smart targeting. Easy spam armies like Mass Dragons give the most consistent results."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does it block my mouse or keyboard while running?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. Once calibration is finished, all clicks and screenshots run completely in the background over ADB. You can leave the emulator behind other windows or on another Windows virtual desktop — just keep Clash of Clans in the foreground inside Android."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How does auto-upgrade choose what to upgrade?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "When your calibrated storage thresholds fill up, the bot reads Supercell's in-game Recommended Upgrades drawer and picks the top eligible item. Heroes are skipped by default so you keep them available for farming — check Allow Hero Upgrades in Settings to disable the hero filter, or enable No upgrades to turn auto-upgrades off completely."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Which emulator should I install?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Use Google Play Games Developer Emulator or BlueStacks 5 first. Use Habumi only as a fallback if neither of those is supported on your PC (such as Windows on ARM laptops)."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What requires recalibration, and how do I keep settings when updating?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Recalibrate if you change emulator, Android resolution, viewport layout, or move resource collectors in your base. Moving the emulator window on your desktop does not require recalibrating. Settings and calibration save locally in config.ini — running a newer ClashOfClanker-Setup.exe preserves it automatically (for the Portable ZIP, copy your existing config.ini over)."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does Builder Base work right now?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Not yet on the updated Clash of Clans UI. Main Village farming is the active, maintained loop while Builder Base is queued for a new-UI update."
+          }
+        }
+      ]
     }
   </script>
   <script src="site.js" defer></script>
@@ -52,8 +166,8 @@
     <section class="wrap intro" aria-labelledby="title">
       <div class="intro-copy">
         <h1 id="title">Clash of<br>Clanker<span aria-hidden="true">.</span></h1>
-        <p class="intro-lead">A free, open-source Clash of Clans bot for Windows.</p>
-        <p class="intro-detail">Farm your Main Village completely in the background. The bot sends screenshots and taps through ADB (Android Debug Bridge), leaving your mouse and keyboard completely free.</p>
+        <p class="intro-lead">100% free, open-source Clash of Clans bot for Windows — updated for the latest game UI.</p>
+        <p class="intro-detail">Auto-farm and auto-upgrade your Main Village completely in the background via ADB (no key systems, no paywall, and no game file modification), leaving your mouse and keyboard free.</p>
         <a class="button" href="#setup">Set up on Windows <span aria-hidden="true">&#8595;</span></a>
       </div>
       <aside class="risk" aria-labelledby="risk-title">
@@ -166,7 +280,7 @@
         <div class="setup-layout">
           <div class="requirements">
             <h3>Before you start</h3>
-            <p>All you need is <strong>Windows 10/11</strong> and Clash of Clans inside a supported emulator with ADB enabled. No AutoHotkey, Python, Rust, or manual <code>adb.exe</code> setup—everything is bundled inside the ~3.2&nbsp;MB app.</p>
+            <p>All you need is <strong>Windows 10/11</strong> and Clash of Clans inside a supported emulator with ADB enabled. No AutoHotkey, Python, Rust, or manual <code>adb.exe</code> setup—everything is bundled inside the ~6&nbsp;MB app.</p>
             <p>Install Clash of Clans in one of these emulators (Google Play Games Developer Emulator or BlueStacks recommended):</p>
             <ul class="emulators">
               <li>
@@ -203,7 +317,7 @@
                   <a class="alt-download" href="https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClanker-Portable.zip">Portable ZIP</a>
                   <a class="alt-download" href="https://github.com/parm2006/ClashofClanker/releases/latest">Release notes <span aria-hidden="true">&#8599;</span></a>
                 </div>
-                <p>Run <code>ClashOfClanker-Setup.exe</code> (~3.2&nbsp;MB). It installs per-user with no admin prompt and bundles the controller, native Rust vision engine, and ADB tools—nothing else to install.</p>
+                <p>Run <code>ClashOfClanker-Setup.exe</code> (~6&nbsp;MB). It installs per-user with no admin prompt and bundles the controller, native Rust vision engine, and ADB tools—nothing else to install.</p>
                 <p class="step-note">Updating later? Running a newer installer keeps your existing <code>config.ini</code> automatically.</p>
               </div>
             </li>
@@ -238,7 +352,15 @@
       <div class="faq-list">
         <details open>
           <summary>Do I need AutoHotkey, Python, Rust, or ADB installed?</summary>
-          <p>No. Both <code>ClashOfClanker-Setup.exe</code> (~3.2&nbsp;MB) and <code>ClashOfClanker-Portable.zip</code> are completely self-contained—they bundle the controller, standalone native Rust vision engine, and <code>adb.exe</code>. You only need a supported Android emulator with ADB turned on.</p>
+          <p>No. Both <code>ClashOfClanker-Setup.exe</code> (~6&nbsp;MB) and <code>ClashOfClanker-Portable.zip</code> are completely self-contained—they bundle the controller, standalone native Rust vision engine, and <code>adb.exe</code>. You only need a supported Android emulator with ADB turned on.</p>
+        </details>
+        <details>
+          <summary>Is this a free MyBot.run alternative that works on the updated Clash of Clans UI?</summary>
+          <p>Yes. Clash of Clanker is built for the updated Clash of Clans interface and runs Main Village auto-farming and auto-upgrades completely free under GNU GPLv3—with no subscriptions, key systems, or daily time caps.</p>
+        </details>
+        <details>
+          <summary>Is Clash of Clanker safe from malware, key systems, or memory injection?</summary>
+          <p>All source code is inspectable on GitHub (GPLv3), and releases are compiled transparently in GitHub Actions with SHA256 digests—zero key systems, adware, or memory injection. It only sends standard ADB screenshots and taps without modifying game files, though using any bot still violates Supercell’s Terms of Service and carries ban risk.</p>
         </details>
         <details>
           <summary>Which army composition should I use?</summary>
