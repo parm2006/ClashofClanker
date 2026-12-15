@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clash of Clanker | Open-source Clash of Clans bot for Windows</title>
+  <meta name="description" content="Clash of Clanker is a free, open-source Clash of Clans bot for Windows. Learn what it automates, which emulators it supports, and how to set it up with ADB.">
+  <meta name="theme-color" content="#f8f7ef">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Clash of Clanker">
+  <meta property="og:description" content="A free, open-source Clash of Clans bot for Windows. See what it runs and how to set up your emulator.">
+  <link rel="canonical" href="https://parm2006.github.io/ClashofClanker/">
+  <meta property="og:url" content="https://parm2006.github.io/ClashofClanker/">
+  <meta property="og:image" content="https://parm2006.github.io/ClashofClanker/assets/deployment-plate.webp">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="assets/mark.png" type="image/png">
+  <link rel="stylesheet" href="style.css">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "Clash of Clanker",
+      "operatingSystem": "Windows",
+      "applicationCategory": "UtilitiesApplication",
+      "isAccessibleForFree": true,
+      "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+      "author": { "@type": "Person", "name": "parm2006", "url": "https://github.com/parm2006" },
+      "sameAs": "https://github.com/parm2006/ClashofClanker",
+      "downloadUrl": "https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClanker-Setup.exe"
+    }
+  </script>
+  <script src="site.js" defer></script>
+</head>
+<body id="top">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="wrap masthead-inner">
+      <a class="brand" href="#top">
+        <img src="assets/mark.png" width="34" height="34" alt="">
+        <span>Clash of Clanker</span>
+      </a>
+      <nav aria-label="Main">
+        <a class="nav-section" href="#automation">Automation</a>
+        <a class="nav-section" href="#setup">Setup</a>
+        <a class="nav-section" href="#faq">FAQ</a>
+        <a class="nav-source" href="https://github.com/parm2006/ClashofClanker">GitHub <span aria-hidden="true">&#8599;</span></a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="wrap intro" aria-labelledby="title">
+      <div class="intro-copy">
+        <h1 id="title">Clash of<br>Clanker<span aria-hidden="true">.</span></h1>
+        <p class="intro-lead">A free, open-source Clash of Clans bot for Windows.</p>
+        <p class="intro-detail">Farm your Main Village completely in the background. The bot sends screenshots and taps through ADB (Android Debug Bridge), leaving your mouse and keyboard completely free.</p>
+        <a class="button" href="#setup">Set up on Windows <span aria-hidden="true">&#8595;</span></a>
+      </div>
+      <aside class="risk" aria-labelledby="risk-title">
+        <span class="risk-icon" aria-hidden="true">!</span>
+        <div>
+          <h2 id="risk-title">Before you run the bot</h2>
+          <p>Botting violates <a href="https://supercell.com/en/terms-of-service/">Supercell’s Terms of Service</a> and can lead to a temporary suspension or permanent ban. <a href="#limits">Read the limits and disclaimer</a>.</p>
+        </div>
+      </aside>
+      <figure class="plate">
+        <div class="map">
+          <img src="assets/deployment-plate.webp" width="1425" height="968" alt="Illustrated village surrounded by four deployment lines, each marked with a start and end point." fetchpriority="high">
+          <svg viewBox="0 0 440 299" aria-hidden="true">
+            <defs>
+              <mask id="storage-focus-mask">
+                <rect width="440" height="299" fill="#ffffff"/>
+                <circle cx="187" cy="116" r="28" fill="#000000"/>
+                <circle cx="258" cy="167" r="28" fill="#000000"/>
+              </mask>
+            </defs>
+            <g class="lines" fill="none" stroke="#c1ffdf" stroke-width="2.2" stroke-linecap="round">
+              <path d="M92 133L196 74 M244 74L348 133 M89 163L194 224 M351 163L246 224"/>
+            </g>
+            <g class="resources">
+              <rect width="440" height="299" fill="#172b23" fill-opacity="0.58" mask="url(#storage-focus-mask)"/>
+              <circle cx="187" cy="116" r="23" fill="none" stroke="#ffe787" stroke-width="2.4"/>
+              <circle cx="258" cy="167" r="23" fill="none" stroke="#f5a6ff" stroke-width="2.4"/>
+            </g>
+          </svg>
+        </div>
+        <figcaption>
+          <div class="layers" role="group" aria-label="Village illustration" hidden>
+            <button type="button" aria-pressed="true">Deployment</button>
+            <button type="button" aria-pressed="false">Storages</button>
+          </div>
+          <span aria-live="polite">Mark two endpoints per side. Spam armies like Dragons sweep cleanly along all four lines.</span>
+        </figcaption>
+      </figure>
+    </section>
+
+    <section id="automation" class="wrap automation" aria-labelledby="automation-title">
+      <header class="section-heading">
+        <h2 id="automation-title">What it automates</h2>
+        <p>Start from your village home screen. The bot detects where you are and runs the loop in the background.</p>
+      </header>
+
+      <div class="village">
+        <h3>Main Village</h3>
+        <div>
+          <ol class="cycle" role="list" aria-label="Main Village cycle">
+            <li>Collect</li><li>Check upgrades</li><li>Find a match</li><li>Deploy</li><li>Return home</li>
+          </ol>
+          <p>Collects from your calibrated collectors, checks storage thresholds for builder and lab upgrades, and can upgrade walls when enabled. Auto-upgrade selects from Supercell’s in-game <strong>Recommended Upgrades</strong> list and <strong>skips Heroes by default</strong> (with an optional <strong>Allow Hero Upgrades</strong> toggle in Settings).</p>
+          <p>Works with any army, though spam-friendly comps like <strong>Mass Dragons</strong> work best since deployment sweeps calibrated lines rather than smart targeting. With loot search enabled, a base is accepted when either Gold or Elixir meets your minimum. Choose <strong>No upgrades</strong> to turn automatic upgrades off.</p>
+        </div>
+      </div>
+
+      <div class="village">
+        <div class="village-heading">
+          <h3>Builder Base</h3>
+          <span class="status-tag">Updating for new UI</span>
+        </div>
+        <div>
+          <ol class="cycle" role="list" aria-label="Builder Base cycle">
+            <li>Find a match</li><li>Deploy in two phases</li><li>Check results</li><li>Return or retry</li>
+          </ol>
+          <p>Builder Base automation is currently not updated for the latest Clash of Clans interface and is queued for rework. Once updated, two-stage attacks are targeted first (single-stage bases below BH6 may run less efficiently).</p>
+        </div>
+      </div>
+
+      <div class="controls">
+        <article>
+          <h3>Background run controls</h3>
+          <p>Settings and calibration save locally in <code>config.ini</code>. Pause anytime, set an auto-stop timer, or inspect the Activity Log. After calibration, the bot runs fully in the background via ADB—even behind other windows or on another Windows virtual desktop—and handles reloads, app recovery, and crash restarts if you use Habumi.</p>
+        </article>
+        <article>
+          <h3>Manual tester &amp; click visualizer (source)</h3>
+          <p>Developers can inspect what the bot reads or trigger a single action or cycle using <code>ADBcoc_bot_click_visualizer.ahk</code> from the GitHub repo (close the main bot first). <strong>These taps are live, not a simulation</strong>—they can deploy troops or spend resources.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="wrap preview" id="interface" aria-labelledby="interface-title">
+      <header class="section-heading">
+        <h2 id="interface-title">Inside the controller</h2>
+        <p>Frameless Windows controller with drag-to-move header, Always-on-Top pin, live status badge, and instant local auto-save.</p>
+      </header>
+      <div class="shot-grid">
+        <figure class="shot">
+          <img src="assets/gui-control.png" width="464" height="634" loading="lazy" alt="Clash of Clanker Control tab showing Target Window Title, glossy Start and Pause buttons, dark Activity Log, and Auto-Stop Timer.">
+          <figcaption><strong>Control</strong> — Start or pause runs, watch the live Activity Log, and set an optional auto-stop timer.</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="assets/gui-farming.png" width="464" height="634" loading="lazy" alt="Clash of Clanker Farming tab showing Gold and Elixir minimum loot search limits, Auto Wall Upgrade toggle, and calibrated collector count.">
+          <figcaption><strong>Farming</strong> — Set Gold/Elixir minimums (either one accepts a base), toggle wall upgrades, and verify collector count.</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="assets/gui-settings.png" width="464" height="634" loading="lazy" alt="Clash of Clanker Settings tab showing No upgrades, Allow Hero Upgrades, Battle Load Delay, randomization offsets, and troop click counts.">
+          <figcaption><strong>Settings</strong> — Toggle No upgrades or Allow Hero Upgrades, tune battle load delay, offsets, and troop click counts.</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="setup" id="setup" aria-labelledby="setup-title">
+      <div class="wrap">
+        <header class="section-heading">
+          <h2 id="setup-title">Setup on Windows</h2>
+          <a class="arrow-link" href="https://github.com/parm2006/ClashofClanker/blob/main/docs/Tutorial.md">Full setup &amp; emulator guide <span aria-hidden="true">&#8599;</span></a>
+        </header>
+        <div class="setup-layout">
+          <div class="requirements">
+            <h3>Before you start</h3>
+            <p>All you need is <strong>Windows 10/11</strong> and Clash of Clans inside a supported emulator with ADB enabled. No AutoHotkey, Python, Rust, or manual <code>adb.exe</code> setup—everything is bundled inside the ~3.2&nbsp;MB app.</p>
+            <p>Install Clash of Clans in one of these emulators (Google Play Games Developer Emulator or BlueStacks recommended):</p>
+            <ul class="emulators">
+              <li>
+                <a href="https://developer.android.com/games/playgames/emulator">Google Play Games Developer Emulator <span aria-hidden="true">&#8599;</span></a>
+                <span class="emu-badge recommended">Recommended</span>
+                <span class="emu-hint">ADB built in at <code>localhost:6520</code>. Regular Play Games app is unsupported.</span>
+              </li>
+              <li>
+                <a href="https://www.bluestacks.com/">BlueStacks 5 <span aria-hidden="true">&#8599;</span></a>
+                <span class="emu-badge recommended">Recommended</span>
+                <span class="emu-hint">Enable ADB in Settings → Advanced. Default <code>127.0.0.1:5555</code>.</span>
+              </li>
+              <li>
+                <a href="https://github.com/Goribesh/Habumi">Habumi <span aria-hidden="true">&#8599;</span></a>
+                <span class="emu-badge fallback">Fallback</span>
+                <span class="emu-hint">Only if the first two aren’t supported (e.g. Windows on ARM). Default <code>127.0.0.1:15555</code>.</span>
+              </li>
+            </ul>
+            <p class="requirements-note">Need help enabling ADB in your emulator? Follow the <a href="https://github.com/parm2006/ClashofClanker/blob/main/docs/Tutorial.md#emulator-targets-and-setup">emulator setup tutorial</a>.</p>
+            <details>
+              <summary>All controller shortcuts</summary>
+              <p>Start <kbd>Ctrl + Shift + F1</kbd><br>Pause <kbd>Ctrl + Shift + F2</kbd></p>
+              <p>Main Calib <kbd>Ctrl + Shift + Alt + F1</kbd><br>BB Calib <kbd>Ctrl + Shift + Alt + F2</kbd></p>
+              <p>During calibration: <kbd>Space</kbd> record point, <kbd>Enter</kbd> finish, <kbd>Esc</kbd> cancel.</p>
+            </details>
+          </div>
+
+          <ol class="setup-steps" role="list">
+            <li>
+              <div>
+                <h3>Download and install Clash of Clanker</h3>
+                <div class="download-actions">
+                  <a class="button step-download" href="https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClanker-Setup.exe">Download Installer (.exe) <span aria-hidden="true">&#8595;</span></a>
+                  <a class="alt-download" href="https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClanker-Portable.zip">Portable ZIP</a>
+                  <a class="alt-download" href="https://github.com/parm2006/ClashofClanker/releases/latest">Release notes <span aria-hidden="true">&#8599;</span></a>
+                </div>
+                <p>Run <code>ClashOfClanker-Setup.exe</code> (~3.2&nbsp;MB). It installs per-user with no admin prompt and bundles the controller, native Rust vision engine, and ADB tools—nothing else to install.</p>
+                <p class="step-note">Updating later? Running a newer installer keeps your existing <code>config.ini</code> automatically.</p>
+              </div>
+            </li>
+            <li>
+              <div>
+                <h3>Connect your emulator</h3>
+                <p>Open Clash of Clans and launch <strong>Clash of Clanker</strong>. In the <strong>Control</strong> tab, match <strong>Target Window Title</strong> to your emulator window (used during calibration). In the <strong>ADB</strong> tab, select your emulator, verify the serial, and click <strong>Test Connection</strong>.</p>
+              </div>
+            </li>
+            <li>
+              <div>
+                <h3>Calibrate the game screen</h3>
+                <p>Keep the emulator visible and run <strong>Main Calib</strong> (30 guided steps) in the <strong>Calib</strong> tab. Follow each prompt, hover over the target, and press <kbd>Space</kbd> to record, <kbd>Enter</kbd> on the final collector step to save, or <kbd>Esc</kbd> to cancel. Recalibrate if you switch emulators, change resolution/viewport, or move your collectors.</p>
+              </div>
+            </li>
+            <li>
+              <div>
+                <h3>Watch the first cycle</h3>
+                <p>Review <strong>Farming</strong> and <strong>Settings</strong>, return to your village home screen, and click <strong>Start Bot</strong> (<kbd>Ctrl + Shift + F1</kbd>). Watch the Activity Log for the first run and use <strong>Pause Bot</strong> (<kbd>Ctrl + Shift + F2</kbd>) anytime.</p>
+              </div>
+            </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap faq" id="faq" aria-labelledby="faq-title">
+      <header class="section-heading">
+        <h2 id="faq-title">Common questions</h2>
+        <p>Quick answers on armies, background mode, upgrades, and updating.</p>
+      </header>
+      <div class="faq-list">
+        <details open>
+          <summary>Do I need AutoHotkey, Python, Rust, or ADB installed?</summary>
+          <p>No. Both <code>ClashOfClanker-Setup.exe</code> (~3.2&nbsp;MB) and <code>ClashOfClanker-Portable.zip</code> are completely self-contained—they bundle the controller, standalone native Rust vision engine, and <code>adb.exe</code>. You only need a supported Android emulator with ADB turned on.</p>
+        </details>
+        <details>
+          <summary>Which army composition should I use?</summary>
+          <p>The bot works with any army, but it deploys along your four calibrated lines rather than smart targeting. Easy spam armies like <strong>Mass Dragons</strong> give the most consistent results.</p>
+        </details>
+        <details>
+          <summary>Does it block my mouse or keyboard while running?</summary>
+          <p>No. Once calibration is finished, all clicks and screenshots run completely in the background over ADB. You can leave the emulator behind other windows or on another Windows virtual desktop—just keep Clash of Clans in the foreground inside Android.</p>
+        </details>
+        <details>
+          <summary>How does auto-upgrade choose what to upgrade?</summary>
+          <p>When your calibrated storage thresholds fill up, the bot reads Supercell’s in-game <strong>Recommended Upgrades</strong> drawer and picks the top eligible item. Heroes are skipped by default so you keep them available for farming—check <strong>Allow Hero Upgrades</strong> in Settings to disable the hero filter, or enable <strong>No upgrades</strong> to turn auto-upgrades off completely.</p>
+        </details>
+        <details>
+          <summary>Which emulator should I install?</summary>
+          <p>Use <strong>Google Play Games Developer Emulator</strong> or <strong>BlueStacks 5</strong> first. Use <strong>Habumi</strong> only as a fallback if neither of those is supported on your PC (such as Windows on ARM laptops).</p>
+        </details>
+        <details>
+          <summary>What requires recalibration, and how do I keep settings when updating?</summary>
+          <p>Recalibrate if you change emulator, Android resolution, viewport layout, or move resource collectors in your base. Moving the emulator window on your desktop does not require recalibrating. Settings and calibration save locally in <code>config.ini</code>—running a newer <code>ClashOfClanker-Setup.exe</code> preserves it automatically (for the Portable ZIP, copy your existing <code>config.ini</code> over).</p>
+        </details>
+        <details>
+          <summary>Does Builder Base work right now?</summary>
+          <p>Not yet on the updated Clash of Clans UI. Main Village farming is the active, maintained loop while Builder Base is queued for a new-UI update.</p>
+        </details>
+      </div>
+    </section>
+
+    <section class="wrap limits" id="limits" aria-labelledby="limits-title">
+      <header class="section-heading"><h2 id="limits-title">Limits and account risk</h2></header>
+      <div class="notes">
+        <article>
+          <h3>Current limits</h3>
+          <p>Controls one emulator at a time—close the bot before opening the visualizer. Keep Clash of Clans in the foreground inside Android. Builder Base needs a new-UI update, and pet/workshop upgrades are unfinished.</p>
+        </article>
+        <article>
+          <h3>Your account is at risk</h3>
+          <p>Supercell prohibits automated play and may temporarily suspend or permanently ban your account. This independent project is provided for educational use; the authors and contributors accept no responsibility for bans or losses.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <div>
+        <h2>Support Clash of Clanker</h2>
+        <p>It’s free, with no paid features or subscriptions. A GitHub star or follow helps others find the project.</p>
+        <p>An independent project by <a href="https://github.com/parm2006">parm2006</a>. Unaffiliated with Supercell.</p>
+      </div>
+      <nav aria-label="Project links">
+        <a href="https://github.com/parm2006/ClashofClanker">Star on GitHub <span aria-hidden="true">&#8599;</span></a>
+        <a href="https://github.com/parm2006">Follow parm2006 <span aria-hidden="true">&#8599;</span></a>
+        <a href="https://github.com/parm2006/ClashofClanker/issues">Report an issue <span aria-hidden="true">&#8599;</span></a>
+        <a href="https://github.com/parm2006/ClashofClanker/blob/HEAD/LICENSE">GNU GPL v3 <span aria-hidden="true">&#8599;</span></a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

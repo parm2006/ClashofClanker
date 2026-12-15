@@ -4,24 +4,24 @@ Persistent(true)
 ; Disposable staged click visualizer copied from the active production ADB bot.
 ; This file deliberately executes the same live ADB/OCR helpers while keeping all
 ; visualizer-specific control and drawing code isolated from the production bot.
-#include "OCR.ahk"
-#include "reload_ocr_logic.ahk"
-#include "loot_ocr_logic.ahk"
-#include "resource_threshold_logic.ahk"
-#include "builder_info_ocr_logic.ahk"
-#include "builder_base_loop_logic.ahk"
+#include "src/OCR.ahk"
+#include "src/reload_ocr_logic.ahk"
+#include "src/loot_ocr_logic.ahk"
+#include "src/resource_threshold_logic.ahk"
+#include "src/builder_info_ocr_logic.ahk"
+#include "src/builder_base_loop_logic.ahk"
 ; Every gameplay input must enter through the client-coordinate interaction
 ; contract in this support file. Callers must never pretranslate coordinates.
 ; Main Village spells use a 75-pixel-per-axis inward ADB shift from this support file.
-#include "ADBcocbotrefactor_support.ahk"
-#include "clash_app_recovery.ahk"
-#include "habumi_watchdog.ahk"
-#include "bot_runtime.ahk"
-#include "upgrade_settings.ahk"
-#include "settings_autosave.ahk"
-#include "upgrade_rows.ahk"
-#include "visualizer_manual_actions.ahk"
-#include "visualizer_read_regions.ahk"
+#include "src/ADBcocbotrefactor_support.ahk"
+#include "src/clash_app_recovery.ahk"
+#include "src/habumi_watchdog.ahk"
+#include "src/bot_runtime.ahk"
+#include "src/upgrade_settings.ahk"
+#include "src/settings_autosave.ahk"
+#include "src/upgrade_rows.ahk"
+#include "src/visualizer_manual_actions.ahk"
+#include "src/visualizer_read_regions.ahk"
 ; Set coordinate modes relative to the active window's client area and match substring titles
 CoordMode "Mouse", "Client"
 SetTitleMatchMode 2
@@ -516,9 +516,14 @@ BuildBuilderMenuSwipe(builderFaceX, menuBottomY, builderFaceY) {
 }
 
 ResolveADBPath() {
+    global ADBProvider, HABUMI_PROVIDER
     customADB := IniRead("config.ini", "ADB", "AdbPath", "")
     if (customADB != "" && FileExist(customADB))
         return customADB
+
+    bundledADB := A_ScriptDir "\bin\adb.exe"
+    if (ADBProvider != HABUMI_PROVIDER && ADBProvider != "Habuki" && FileExist(bundledADB))
+        return bundledADB
 
     for directory in StrSplit(EnvGet("PATH"), ";") {
         directory := Trim(directory, ' "')
@@ -531,6 +536,7 @@ ResolveADBPath() {
     knownPaths := [
         "C:\Users\" A_UserName "\Habumi-Trial-20261030\runtime-package\runtime\bin\adb.exe",
         "C:\Program Files\Google\Play Games Developer Emulator\current\emulator\adb.exe",
+        "C:\Program Files\BlueStacks_nxt\HD-Adb.exe",
         "C:\LDPlayer\LDPlayer9\adb.exe",
         "C:\Program Files\Netease\MuMuPlayerARM\shell\adb.exe",
         "C:\Program Files\Netease\MuMuPlayerGlobal-12.0\shell\adb.exe"
@@ -542,6 +548,8 @@ ResolveADBPath() {
     Loop Files, "C:\Users\" A_UserName "\Habumi*\runtime-package\runtime\bin\adb.exe", "F" {
         return A_LoopFileFullPath
     }
+    if FileExist(bundledADB)
+        return bundledADB
     throw Error("adb.exe was not found in PATH or known emulator folders.")
 }
 
@@ -3466,8 +3474,15 @@ RunWaitPythonScript(args) {
     global A_ScriptDir
     outFile := A_Temp "\coc_refactor_exec_out.txt"
     try FileDelete(outFile)
-    pythonPath := EnsureVisionPythonEnvironment()
-    cmd := 'cmd.exe /c ""' pythonPath '" "' A_ScriptDir '\vision_hook.py" ' args ' > "' outFile '" 2>&1"'
+    bundledVision := FileExist(A_ScriptDir "\bin\vision\vision_hook.exe")
+        ? A_ScriptDir "\bin\vision\vision_hook.exe"
+        : A_ScriptDir "\bin\vision_hook.exe"
+    if FileExist(bundledVision) {
+        cmd := 'cmd.exe /c ""' bundledVision '" ' args ' > "' outFile '" 2>&1"'
+    } else {
+        pythonPath := EnsureVisionPythonEnvironment()
+        cmd := 'cmd.exe /c ""' pythonPath '" "' A_ScriptDir '\src\vision_hook.py" ' args ' > "' outFile '" 2>&1"'
+    }
     shell := ComObject("WScript.Shell")
     shell.Run(cmd, 0, true)
     output := ""

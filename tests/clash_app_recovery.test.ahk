@@ -1,6 +1,6 @@
 #Requires AutoHotkey v2.0
 #Warn All, StdOut
-#Include "..\clash_app_recovery.ahk"
+#Include "..\src\clash_app_recovery.ahk"
 
 global ADB_TARGET_PACKAGE := "com.supercell.clashofclans"
 global StatusText := {Value: "Status: Running Main"}

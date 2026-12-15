@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot '..')
-$supportPath = Join-Path $repoRoot 'ADBcocbotrefactor_support.ahk'
+$supportPath = Join-Path $repoRoot 'src/ADBcocbotrefactor_support.ahk'
 $mainPath = Join-Path $repoRoot 'ADBcoc_bot.ahk'
 $visualizerPath = Join-Path $repoRoot 'ADBcoc_bot_click_visualizer.ahk'
 

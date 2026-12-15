@@ -10,7 +10,7 @@ if ($source -match 'DllCall\("[^"]*\\\\') {
     throw 'Reload OCR visual inspector must use a single module separator in every DllCall target.'
 }
 $requiredPatterns = @(
-    '#Include "\.\.\\OCR\.ahk"',
+    '#Include "\.\.\\src\\OCR\.ahk"',
     'RunInspectCycle\(',
     'SaveFrameWithCropOutline\(',
     'CaptureADBFrame\(',

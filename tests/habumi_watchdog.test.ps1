@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
-$source = Get-Content (Join-Path $root 'habumi_watchdog.ahk') -Raw
+$source = Get-Content (Join-Path $root 'src/habumi_watchdog.ahk') -Raw
 $start = $source.IndexOf('TickHabumiWatchdog() {')
 $end = $source.IndexOf('WaitForHabumiWatchdog(', $start)
 $tick = $source.Substring($start, $end - $start)
@@ -108,10 +108,12 @@ try {
 '@
 $path = Join-Path $root 'scratch/habumi-watchdog-isolated.test.ahk'
 [IO.File]::WriteAllText($path, $test)
-$exe = 'C:/Users/parth/AppData/Local/Programs/AutoHotkey/v2/AutoHotkey64.exe'
+$exe = Join-Path $env:LOCALAPPDATA "Programs/AutoHotkey/v2/AutoHotkey64.exe"
+if (!(Test-Path $exe)) { $exe = Join-Path $env:ProgramFiles "AutoHotkey/v2/AutoHotkey64.exe" }
 $output = Join-Path $root 'scratch/habumi-watchdog-isolated.txt'
 $errors = Join-Path $root 'scratch/habumi-watchdog-isolated-error.txt'
 $process = Start-Process -FilePath $exe -ArgumentList '/ErrorStdOut', $path -WindowStyle Hidden -PassThru -RedirectStandardOutput $output -RedirectStandardError $errors
+$null = $process.Handle
 if (!$process.WaitForExit(10000)) {
     $process.Kill()
     throw 'Watchdog test timed out.'

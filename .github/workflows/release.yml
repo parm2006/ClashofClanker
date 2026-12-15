@@ -1,0 +1,70 @@
+name: Build Windows Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version label (e.g. 3.0.0)"
+        required: false
+        default: "dev"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install AutoHotkey v2 (with Ahk2Exe)
+        shell: pwsh
+        run: |
+          winget install --id AutoHotkey.AutoHotkey --exact --silent --accept-package-agreements --accept-source-agreements
+          $compiler = "C:\Program Files\AutoHotkey\Compiler\Ahk2Exe.exe"
+          if (!(Test-Path $compiler)) {
+            $zip = "$env:TEMP\ahk2exe.zip"
+            Invoke-WebRequest -Uri "https://github.com/AutoHotkey/Ahk2Exe/releases/latest/download/Ahk2Exe.zip" -OutFile $zip
+            New-Item -ItemType Directory -Force -Path "C:\Program Files\AutoHotkey\Compiler" | Out-Null
+            Expand-Archive -Path $zip -DestinationPath "C:\Program Files\AutoHotkey\Compiler" -Force
+          }
+
+      - name: Run Rust vision unit tests
+        shell: pwsh
+        working-directory: src/vision_rs
+        run: cargo test --release
+
+      - name: Run contract tests
+        shell: pwsh
+        run: |
+          Get-ChildItem tests -File -Filter "*.test.ps1" | ForEach-Object {
+            pwsh -NoProfile -File $_.FullName
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+
+      - name: Build ultra-light portable bundle and Windows installer
+        shell: pwsh
+        run: |
+          $ver = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") } else { "${{ inputs.version }}" }
+          pwsh -NoProfile -File packaging/build_release.ps1 -Version $ver -DownloadAdb
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: clash-of-clanker-windows
+          path: |
+            dist/ClashOfClanker-Portable.zip
+            dist/ClashOfClanker-Setup.exe
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/ClashOfClanker-Setup.exe
+            dist/ClashOfClanker-Portable.zip
+          generate_release_notes: true

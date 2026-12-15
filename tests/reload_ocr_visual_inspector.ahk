@@ -1,7 +1,7 @@
 #Requires AutoHotkey v2.0
 #SingleInstance Force
-#Include "..\OCR.ahk"
-#Include "..\reload_ocr_logic.ahk"
+#Include "..\src\OCR.ahk"
+#Include "..\src\reload_ocr_logic.ahk"
 
 SetWorkingDir A_ScriptDir "\.."
 CoordMode "Mouse", "Screen"

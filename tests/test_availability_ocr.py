@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from vision_hook import read_fraction_ocr
+from src.vision_hook import read_fraction_ocr
 
 
 class AvailabilityOCRTests(unittest.TestCase):

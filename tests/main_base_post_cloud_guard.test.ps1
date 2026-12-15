@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 
 $source = Get-Content -Raw (
-    Join-Path $PSScriptRoot '..\ADBcocbotrefactor_support.ahk'
+    Join-Path $PSScriptRoot '..\src\ADBcocbotrefactor_support.ahk'
 )
 
 $methodStart = [regex]::Match(

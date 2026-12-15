@@ -42,7 +42,7 @@ $visualizerWizard = $visualizer.Substring($visualizerStart, $visualizer.IndexOf(
 if ($mainWizard -cne $visualizerWizard) {
     throw 'The visualizer wizard must match the main calibration flow, prompts, and saving exactly.'
 }
-$manual = Get-Content -Raw (Join-Path $PSScriptRoot '..\visualizer_manual_actions.ahk')
+$manual = Get-Content -Raw (Join-Path $PSScriptRoot '..\src\visualizer_manual_actions.ahk')
 foreach ($required in 'calibrate_main', 'calibrate_bb', 'calibrate_cancel', 'StartCalibration()', 'StartBBCalibration()') {
     if (!$manual.Contains($required)) {
         throw "Missing visualizer calibration control: $required"

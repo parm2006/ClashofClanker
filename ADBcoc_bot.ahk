@@ -2,22 +2,23 @@
 #SingleInstance Force
 Persistent(true)
 ; Active production ADB bot.
-#include "OCR.ahk"
-#include "reload_ocr_logic.ahk"
-#include "loot_ocr_logic.ahk"
-#include "resource_threshold_logic.ahk"
-#include "builder_info_ocr_logic.ahk"
-#include "builder_base_loop_logic.ahk"
+#include "src/OCR.ahk"
+#include "src/reload_ocr_logic.ahk"
+#include "src/loot_ocr_logic.ahk"
+#include "src/resource_threshold_logic.ahk"
+#include "src/builder_info_ocr_logic.ahk"
+#include "src/builder_base_loop_logic.ahk"
 ; Every gameplay input must enter through the client-coordinate interaction
 ; contract in this support file. Callers must never pretranslate coordinates.
 ; Main Village spells use a 75-pixel-per-axis inward ADB shift from this support file.
-#include "ADBcocbotrefactor_support.ahk"
-#include "clash_app_recovery.ahk"
-#include "habumi_watchdog.ahk"
-#include "bot_runtime.ahk"
-#include "upgrade_settings.ahk"
-#include "settings_autosave.ahk"
-#include "upgrade_rows.ahk"
+#include "src/ADBcocbotrefactor_support.ahk"
+#include "src/clash_app_recovery.ahk"
+#include "src/habumi_watchdog.ahk"
+#include "src/bot_runtime.ahk"
+#include "src/upgrade_settings.ahk"
+#include "src/settings_autosave.ahk"
+#include "src/upgrade_rows.ahk"
+#include "src/themed_gui.ahk"
 AcquireADBControllerLock()
 ; Set coordinate modes relative to the active window's client area and match substring titles
 CoordMode "Mouse", "Client"
@@ -475,9 +476,14 @@ BuildBuilderMenuSwipe(builderFaceX, menuBottomY, builderFaceY) {
 }
 
 ResolveADBPath() {
+    global ADBProvider, HABUMI_PROVIDER
     customADB := IniRead("config.ini", "ADB", "AdbPath", "")
     if (customADB != "" && FileExist(customADB))
         return customADB
+
+    bundledADB := A_ScriptDir "\bin\adb.exe"
+    if (ADBProvider != HABUMI_PROVIDER && ADBProvider != "Habuki" && FileExist(bundledADB))
+        return bundledADB
 
     for directory in StrSplit(EnvGet("PATH"), ";") {
         directory := Trim(directory, ' "')
@@ -490,6 +496,7 @@ ResolveADBPath() {
     knownPaths := [
         "C:\Users\" A_UserName "\Habumi-Trial-20261030\runtime-package\runtime\bin\adb.exe",
         "C:\Program Files\Google\Play Games Developer Emulator\current\emulator\adb.exe",
+        "C:\Program Files\BlueStacks_nxt\HD-Adb.exe",
         "C:\LDPlayer\LDPlayer9\adb.exe",
         "C:\Program Files\Netease\MuMuPlayerARM\shell\adb.exe",
         "C:\Program Files\Netease\MuMuPlayerGlobal-12.0\shell\adb.exe"
@@ -501,6 +508,8 @@ ResolveADBPath() {
     Loop Files, "C:\Users\" A_UserName "\Habumi*\runtime-package\runtime\bin\adb.exe", "F" {
         return A_LoopFileFullPath
     }
+    if FileExist(bundledADB)
+        return bundledADB
     throw Error("adb.exe was not found in PATH or known emulator folders.")
 }
 
@@ -1603,105 +1612,157 @@ CreateGUI() {
     global LogEdit, StatusText, StartBtn, PauseBtn, CalibrationText, EditBBClickCount
     global EditTroop1Count, EditTroop2Count, EditTroop3Count, DDHours, DDMinutes
     global EditADBProvider, EditBlueStacksSerial, ADBStatusText
-    global ADBProvider, BlueStacksSerial, GPGDE_PROVIDER, BLUESTACKS_PROVIDER
+    global ADBProvider, BlueStacksSerial, HabumiSerial, GPGDE_SERIAL
+    global GPGDE_PROVIDER, BLUESTACKS_PROVIDER, HABUMI_PROVIDER
+    global TargetWindowTitle, BattleLoadDelay, ButtonDelta, DeployDelta
+    global MinGold, MinElixir, EnableLootSearch, EnableWallUpgrade, CollectorCoords
+    global Troop1Count, Troop2Count, Troop3Count, BBClickCount
+    global THEMED_CLR_BG, THEMED_CLR_CARD, THEMED_CLR_CARD_FILL, THEMED_CLR_INPUT_BG
+    global THEMED_CLR_LOG_BG, THEMED_CLR_LOG_FG, THEMED_CLR_INK, THEMED_CLR_MUTED
+    global THEMED_FONT_BODY, THEMED_FONT_MONO
 
-    MyGui := Gui("+Resize +MinSize380x470", "CoC Bot Controller")
-    ; Tab control
-    Tab := MyGui.Add("Tab3", "w360 h440", ["Control", "Calibration", "Farming", "Settings", "ADB"])
+    local winW := 464
+    local winH := 634
+    MyGui := ThemedInitWindow("Clash of Clanker", winW, winH)
+    StatusText := ThemedStatusProxy("STATUS: IDLE")
+
     ; --- TAB 1: Control ---
-    Tab.UseTab(1)
-    MyGui.Add("Text", "x20 y50 w120 h20", "Target Window Title:")
-    EditWindow := MyGui.Add("Edit", "x140 y48 w200 h20", TargetWindowTitle)
-    StatusText := MyGui.Add("Text", "x20 y80 w320 h30 +Center", "STATUS: IDLE")
-    StatusText.SetFont("s12 bold", "Segoe UI")
-    StartBtn := MyGui.Add("Button", "x20 y120 w150 h40", "Start Bot (Ctrl+Shift+F1)")
-    StartBtn.OnEvent("Click", (*) => SetTimer(UnifiedStart, -10))
-    PauseBtn := MyGui.Add("Button", "x190 y120 w150 h40", "Pause Bot (Ctrl+Shift+F2)")
-    PauseBtn.OnEvent("Click", (*) => PauseBot())
-    PauseBtn.Enabled := false
-    MyGui.Add("GroupBox", "x20 y170 w320 h195", "Activity Log")
-    LogEdit := MyGui.Add("Edit", "x30 y190 w300 h165 +ReadOnly +Multi +WantReturn", "")
-    MyGui.Add("GroupBox", "x20 y375 w320 h65", "Auto-Stop Timer")
-    MyGui.Add("Text", "x35 y398 w135 h20", "Stop Bot After (H : M):")
-    hoursOpts := ["0"]
+    ThemedAddCard(MyGui, 1, 16, 132, 432, 64, "EMULATOR WINDOW")
+    ThemedAddTabText(MyGui, 1, 30, 161, 132, 22, "Target Window Title:", "c" THEMED_CLR_INK " Background" THEMED_CLR_CARD, "s9.5 Bold")
+    EditWindow := ThemedAddTabCtrl(1, MyGui.Add("Edit", "x164 y158 w268 h24 Background" THEMED_CLR_INPUT_BG " c" THEMED_CLR_INK, TargetWindowTitle))
+
+    StartBtn := ThemedAddActionButton(MyGui, 1, 16, 208, 210, 50, "START BOT", "Ctrl+Shift+F1", "green", true, (*) => SetTimer(UnifiedStart, -10))
+    PauseBtn := ThemedAddActionButton(MyGui, 1, 238, 208, 210, 50, "PAUSE BOT", "Ctrl+Shift+F2", "amber", false, (*) => PauseBot())
+
+    ThemedAddCard(MyGui, 1, 16, 270, 432, 238, "ACTIVITY LOG")
+    LogEdit := ThemedAddTabCtrl(1, MyGui.Add("Edit", "x28 y298 w408 h198 +ReadOnly +Multi +WantReturn +VScroll Background" THEMED_CLR_LOG_BG " c" THEMED_CLR_LOG_FG, ""))
+    LogEdit.SetFont("s8.5", THEMED_FONT_MONO)
+
+    ThemedAddCard(MyGui, 1, 16, 520, 432, 74, "AUTO-STOP TIMER")
+    ThemedAddTabText(MyGui, 1, 30, 553, 182, 22, "Stop Bot After (Hours : Mins):", "c" THEMED_CLR_INK " Background" THEMED_CLR_CARD, "s9.5 Bold")
+    local hoursOpts := ["0"]
     Loop 24 {
         hoursOpts.Push(String(A_Index))
     }
-    minsOpts := ["0"]
+    local minsOpts := ["0"]
     Loop 59 {
         minsOpts.Push(String(A_Index))
     }
-    DDHours := MyGui.Add("DropDownList", "x175 y395 w60 Choose1", hoursOpts)
-    MyGui.Add("Text", "x240 y398 w10 h20 +Center", ":")
-    DDMinutes := MyGui.Add("DropDownList", "x255 y395 w60 Choose1", minsOpts)
+    DDHours := ThemedAddTabCtrl(1, MyGui.Add("DropDownList", "x216 y550 w66 Choose1", hoursOpts))
+    ThemedAddTabText(MyGui, 1, 286, 552, 14, 22, ":", "+Center c" THEMED_CLR_INK " Background" THEMED_CLR_CARD, "s10.5 Bold")
+    DDMinutes := ThemedAddTabCtrl(1, MyGui.Add("DropDownList", "x304 y550 w66 Choose1", minsOpts))
+    ThemedAddTabText(MyGui, 1, 378, 554, 62, 20, "0:0 = off", "c" THEMED_CLR_MUTED " Background" THEMED_CLR_CARD, "s8.5")
 
     ; --- TAB 2: Calibration ---
-    Tab.UseTab(2)
-    MyGui.Add("Text", "x20 y35 w320 h40", "Click a button below or use its shortcut to calibrate coordinates relative to the game window.")
-    CalibStartBtn := MyGui.Add("Button", "x20 y75 w150 h35", "Main Calib (Ctrl+Shift+Alt+F1)")
-    CalibStartBtn.OnEvent("Click", (*) => StartCalibration())
-    CalibBBBtn := MyGui.Add("Button", "x180 y75 w150 h35", "BB Calib (Ctrl+Shift+Alt+F2)")
-    CalibBBBtn.OnEvent("Click", (*) => StartBBCalibration())
-    CalibrationText := MyGui.Add("Text", "x20 y120 w320 h100 +Border", "Calibration is inactive.`n`nClick a start button to begin.")
-    CalibrationText.SetFont("s10", "Segoe UI")
-    MyGui.Add("Text", "x20 y230 w320 h195", "Instructions:`nHover mouse over target and press SPACE.`n`nMain Steps (29 total):`n1-3. Storage Bar Thresholds`n4-6. Builder Face, Menu Bottom, Lab Face`n7-12. Wall Upgrade Controls`n13-16. War Logo and Attack Navigation`n17-19. Loot Areas and Next Match`n20-27. Sides 1-4 Start/End`n28. Return Home Button`n29. Collectors (press ENTER to finish).`n`nBB Steps (13 total):`n1-2. Attack, Find Match`n3-5. Star 1, 2, 3 Centers`n6-13. BB Sides 1-4 Start/End")
+    ThemedAddCard(MyGui, 2, 16, 132, 432, 110, "GUIDED CALIBRATION WIZARDS")
+    ThemedAddTabText(MyGui, 2, 30, 158, 404, 20, "Keep the emulator visible. Hover each target and press SPACE.", "c" THEMED_CLR_MUTED " Background" THEMED_CLR_CARD, "s9")
+    ThemedAddActionButton(MyGui, 2, 28, 182, 196, 48, "MAIN CALIB (30)", "Ctrl+Shift+Alt+F1", "purple", true, (*) => StartCalibration(), THEMED_CLR_CARD_FILL)
+    ThemedAddActionButton(MyGui, 2, 240, 182, 196, 48, "BB CALIB (13)", "Updating for new UI", "blue", true, (*) => StartBBCalibration(), THEMED_CLR_CARD_FILL)
+
+    ThemedAddCard(MyGui, 2, 16, 254, 432, 114, "LIVE STEP PROMPT")
+    CalibrationText := ThemedAddTabCtrl(2, MyGui.Add("Text", "x28 y282 w408 h74 +Border +Wrap Background" THEMED_CLR_LOG_BG " c" THEMED_CLR_LOG_FG, "Calibration is inactive.`nClick MAIN CALIB to start the 30-step guided setup.`nKeys: SPACE = record   ENTER = finish   ESC = cancel"))
+    CalibrationText.SetFont("s8.5", THEMED_FONT_MONO)
+
+    ThemedAddCard(MyGui, 2, 16, 378, 432, 216, "MAIN VILLAGE STEPS (30 TOTAL)")
+    local calibGuide :=
+        "1-2.   Android viewport top-left && bottom-right`n" .
+        "3.     Village identifier (Dark Elixir icon)`n" .
+        "4-6.   Dark Elixir, Elixir && Gold storage thresholds`n" .
+        "7-8.   Builder && Laboratory count badges`n" .
+        "9-14.  Wall upgrade controls && confirmation`n" .
+        "15-17. Attack, Find a Match && Battle Start`n" .
+        "18-20. Loot Gold/Elixir icons && Next Match`n" .
+        "21-28. 4 deployment lines (start && end points)`n" .
+        "29-30. Return Home && Collectors (ENTER to save)`n`n" .
+        "Recalibrate if you change emulator, resolution, or move collectors."
+    ThemedAddTabText(MyGui, 2, 30, 405, 404, 180, calibGuide, "c" THEMED_CLR_INK " Background" THEMED_CLR_CARD, "s8.5")
+
     ; --- TAB 3: Farming ---
-    Tab.UseTab(3)
-    MyGui.Add("GroupBox", "x20 y40 w320 h135", "Multiplayer Loot Search")
-    CheckLootSearch := MyGui.Add("Checkbox", "x35 y65 w250 h20", "Enable Auto Loot Search")
+    ThemedAddCard(MyGui, 3, 16, 132, 432, 148, "MULTIPLAYER LOOT SEARCH")
+    CheckLootSearch := ThemedAddTabCtrl(3, MyGui.Add("Checkbox", "x30 y160 w310 h22 Background" THEMED_CLR_CARD " c" THEMED_CLR_INK, "Enable Auto Loot Search (Gold OR Elixir)"))
+    CheckLootSearch.SetFont("s9.5 Bold", THEMED_FONT_BODY)
     CheckLootSearch.Value := EnableLootSearch
-    MyGui.Add("Text", "x35 y95 w150 h20", "Minimum Gold Limit:")
-    EditMinGold := MyGui.Add("Edit", "x190 y93 w130 h20 Number", String(MinGold))
-    MyGui.Add("Text", "x35 y125 w150 h20", "Minimum Elixir Limit:")
-    EditMinElixir := MyGui.Add("Edit", "x190 y123 w130 h20 Number", String(MinElixir))
-    MyGui.Add("GroupBox", "x20 y185 w320 h150", "Auto Wall Upgrader")
-    CheckWallUpgrade := MyGui.Add("Checkbox", "x35 y210 w280 h20", "Enable Auto Wall Upgrade")
+    ThemedAddBadgeIcon(MyGui, 3, 30, 192, 22, 22, "gold")
+    ThemedAddTabText(MyGui, 3, 60, 194, 150, 20, "Minimum Gold Limit:", "c" THEMED_CLR_INK " Background" THEMED_CLR_CARD, "s9.5")
+    EditMinGold := ThemedAddTabCtrl(3, MyGui.Add("Edit", "x218 y191 w150 h24 Number Background" THEMED_CLR_INPUT_BG " c" THEMED_CLR_INK, String(MinGold)))
+
+    ThemedAddBadgeIcon(MyGui, 3, 30, 228, 22, 22, "elixir")
+    ThemedAddTabText(MyGui, 3, 60, 230, 150, 20, "Minimum Elixir Limit:", "c" THEMED_CLR_INK " Background" THEMED_CLR_CARD, "s9.5")
+    EditMinElixir := ThemedAddTabCtrl(3, MyGui.Add("Edit", "x218 y227 w150 h24 Number Background" THEMED_CLR_INPUT_BG " c" THEMED_CLR_INK, String(MinElixir)))
+
+    ThemedAddCard(MyGui, 3, 16, 292, 432, 164, "AUTO WALL UPGRADER")
+    CheckWallUpgrade := ThemedAddTabCtrl(3, MyGui.Add("Checkbox", "x30 y320 w310 h22 Background" THEMED_CLR_CARD " c" THEMED_CLR_INK, "Enable Auto Wall Upgrade"))
+    CheckWallUpgrade.SetFont("s9.5 Bold", THEMED_FONT_BODY)
     CheckWallUpgrade.Value := EnableWallUpgrade
-    MyGui.Add("Text", "x35 y240 w290 h80 +Wrap", "Upgrades cheapest walls dynamically. Before starting the upgrade sequence, it reads the pixel color at your calibrated Storage Bar Threshold points. Wall upgrading is only triggered if the bars have reached the yellow/pink color at those positions.")
-    MyGui.Add("GroupBox", "x20 y345 w320 h60", "Resource Collection")
-    MyGui.Add("Text", "x35 y370 w180 h20", "Calibrated Collectors:")
-    TextCollectorCount := MyGui.Add("Text", "x220 y370 w80 h20", String(CollectorCoords.Length))
-    TextCollectorCount.SetFont("bold")
+    ThemedAddTabText(MyGui, 3, 30, 350, 404, 92, "Upgrades walls when your calibrated Gold or Elixir storage thresholds are filled. Works alongside Recommended Upgrades (which skips Heroes by default unless allowed in Settings).`n`nTip: Easy spam armies like Mass Dragons pair best with line deployment.", "c" THEMED_CLR_MUTED " Background" THEMED_CLR_CARD, "s9")
+
+    ThemedAddCard(MyGui, 3, 16, 468, 432, 74, "RESOURCE COLLECTION")
+    ThemedAddTabText(MyGui, 3, 30, 500, 215, 22, "Calibrated Resource Collectors:", "c" THEMED_CLR_INK " Background" THEMED_CLR_CARD, "s9.5 Bold")
+    TextCollectorCount := ThemedAddTabText(MyGui, 3, 250, 497, 56, 26, String(CollectorCoords.Length), "c2F7D20 Background" THEMED_CLR_CARD, "s12 Bold")
+    ThemedAddTabText(MyGui, 3, 312, 502, 124, 20, "Saved in config.ini", "c" THEMED_CLR_MUTED " Background" THEMED_CLR_CARD, "s8.5")
+
     ; --- TAB 4: Settings ---
-    Tab.UseTab(4)
-    AddNoUpgradesToggle(MyGui, "x35 y375 w280 h20")
-    MyGui.Add("GroupBox", "x20 y45 w320 h70", "Delays (milliseconds)")
-    MyGui.Add("Text", "x35 y70 w180 h20", "Battle Load Delay:")
-    EditBattleLoad := MyGui.Add("Edit", "x220 y68 w100 h20 Number", String(BattleLoadDelay))
-    MyGui.Add("GroupBox", "x20 y120 w320 h60", "Builder Base Settings")
-    MyGui.Add("Text", "x35 y145 w180 h20", "Clicks per Troop Slot:")
-    EditBBClickCount := MyGui.Add("Edit", "x220 y143 w100 h20 Number", String(BBClickCount))
-    MyGui.Add("GroupBox", "x20 y185 w320 h90", "Randomization Offsets (pixels)")
-    MyGui.Add("Text", "x35 y210 w180 h20", "Button Click Delta (+/-):")
-    EditButtonDelta := MyGui.Add("Edit", "x220 y208 w100 h20 Number", String(ButtonDelta))
-    MyGui.Add("Text", "x35 y240 w180 h20", "Troop Deploy Delta (+/-):")
-    EditDeployDelta := MyGui.Add("Edit", "x220 y238 w100 h20 Number", String(DeployDelta))
-    MyGui.Add("GroupBox", "x20 y280 w320 h80", "Troop Deployment Clicks")
-    MyGui.Add("Text", "x35 y305 w60 h20", "Troop 1:")
-    EditTroop1Count := MyGui.Add("Edit", "x95 y303 w45 h20 Number", String(Troop1Count))
-    MyGui.Add("Text", "x150 y305 w60 h20", "Troop 2:")
-    EditTroop2Count := MyGui.Add("Edit", "x210 y303 w45 h20 Number", String(Troop2Count))
-    MyGui.Add("Text", "x35 y335 w60 h20", "Troop 3:")
-    EditTroop3Count := MyGui.Add("Edit", "x95 y333 w45 h20 Number", String(Troop3Count))
+    ThemedAddCard(MyGui, 4, 16, 132, 432, 114, "UPGRADE BEHAVIOR")
+    local noUpgradesCtrl := AddNoUpgradesToggle(MyGui, "x30 y160 w404 h22 Background" THEMED_CLR_CARD " c" THEMED_CLR_INK, "No upgrades (disable automatic builder, lab && wall upgrades)")
+    noUpgradesCtrl.SetFont("s9.5 Bold", THEMED_FONT_BODY)
+    ThemedAddTabCtrl(4, noUpgradesCtrl)
+    local allowHeroCtrl := AddAllowHeroUpgradesToggle(MyGui, "x30 y188 w404 h22 Background" THEMED_CLR_CARD " c" THEMED_CLR_INK, "Allow Hero Upgrades (disable hero skip filter)")
+    allowHeroCtrl.SetFont("s9.5 Bold", THEMED_FONT_BODY)
+    ThemedAddTabCtrl(4, allowHeroCtrl)
+    ThemedAddTabText(MyGui, 4, 48, 212, 384, 22, "Unchecked by default so Heroes stay awake for farming.", "c" THEMED_CLR_MUTED " Background" THEMED_CLR_CARD, "s8.5")
+
+    ThemedAddCard(MyGui, 4, 16, 256, 432, 100, "TIMING & BUILDER BASE")
+    ThemedAddTabText(MyGui, 4, 30, 286, 200, 20, "Battle Load Delay (ms):", "c" THEMED_CLR_INK " Background" THEMED_CLR_CARD, "s9.5")
+    EditBattleLoad := ThemedAddTabCtrl(4, MyGui.Add("Edit", "x242 y283 w110 h24 Number Background" THEMED_CLR_INPUT_BG " c" THEMED_CLR_INK, String(BattleLoadDelay)))
+    ThemedAddTabText(MyGui, 4, 30, 318, 200, 20, "BB Clicks per Troop Slot:", "c" THEMED_CLR_INK " Background" THEMED_CLR_CARD, "s9.5")
+    EditBBClickCount := ThemedAddTabCtrl(4, MyGui.Add("Edit", "x242 y315 w110 h24 Number Background" THEMED_CLR_INPUT_BG " c" THEMED_CLR_INK, String(BBClickCount)))
+
+    ThemedAddCard(MyGui, 4, 16, 366, 432, 100, "RANDOMIZATION OFFSETS (PX)")
+    ThemedAddTabText(MyGui, 4, 30, 396, 200, 20, "Button Click Variance (+/-):", "c" THEMED_CLR_INK " Background" THEMED_CLR_CARD, "s9.5")
+    EditButtonDelta := ThemedAddTabCtrl(4, MyGui.Add("Edit", "x242 y393 w110 h24 Number Background" THEMED_CLR_INPUT_BG " c" THEMED_CLR_INK, String(ButtonDelta)))
+    ThemedAddTabText(MyGui, 4, 30, 428, 200, 20, "Troop Deploy Variance (+/-):", "c" THEMED_CLR_INK " Background" THEMED_CLR_CARD, "s9.5")
+    EditDeployDelta := ThemedAddTabCtrl(4, MyGui.Add("Edit", "x242 y425 w110 h24 Number Background" THEMED_CLR_INPUT_BG " c" THEMED_CLR_INK, String(DeployDelta)))
+
+    ThemedAddCard(MyGui, 4, 16, 476, 432, 118, "TROOP DEPLOYMENT CLICKS")
+    ThemedAddTabText(MyGui, 4, 30, 508, 66, 20, "Troop 1:", "c" THEMED_CLR_INK " Background" THEMED_CLR_CARD, "s9.5 Bold")
+    EditTroop1Count := ThemedAddTabCtrl(4, MyGui.Add("Edit", "x98 y505 w58 h24 Number Background" THEMED_CLR_INPUT_BG " c" THEMED_CLR_INK, String(Troop1Count)))
+    ThemedAddTabText(MyGui, 4, 176, 508, 66, 20, "Troop 2:", "c" THEMED_CLR_INK " Background" THEMED_CLR_CARD, "s9.5 Bold")
+    EditTroop2Count := ThemedAddTabCtrl(4, MyGui.Add("Edit", "x244 y505 w58 h24 Number Background" THEMED_CLR_INPUT_BG " c" THEMED_CLR_INK, String(Troop2Count)))
+    ThemedAddTabText(MyGui, 4, 320, 508, 66, 20, "Troop 3:", "c" THEMED_CLR_INK " Background" THEMED_CLR_CARD, "s9.5 Bold")
+    EditTroop3Count := ThemedAddTabCtrl(4, MyGui.Add("Edit", "x384 y505 w52 h24 Number Background" THEMED_CLR_INPUT_BG " c" THEMED_CLR_INK, String(Troop3Count)))
+    ThemedAddTabText(MyGui, 4, 30, 548, 404, 32, "Changes auto-save to config.ini after a short typing pause.", "c" THEMED_CLR_MUTED " Background" THEMED_CLR_CARD, "s9")
+
     ; --- TAB 5: ADB ---
-    Tab.UseTab(5)
-    MyGui.Add("GroupBox", "x20 y45 w320 h150", "Single Emulator Target")
-    MyGui.Add("Text", "x35 y70 w120 h20", "Emulator:")
-    providerChoice := ADBProvider == BLUESTACKS_PROVIDER ? 3 : (ADBProvider == GPGDE_PROVIDER ? 2 : 1)
-    EditADBProvider := MyGui.Add("DropDownList", "x35 y92 w290 Choose" providerChoice, [HABUMI_PROVIDER, GPGDE_PROVIDER, BLUESTACKS_PROVIDER])
-    MyGui.Add("Text", "x35 y127 w120 h20", "Target serial:")
-    currentSerial := (ADBProvider == HABUMI_PROVIDER || ADBProvider == "Habuki") ? HabumiSerial : (ADBProvider == GPGDE_PROVIDER ? GPGDE_SERIAL : BlueStacksSerial)
-    EditBlueStacksSerial := MyGui.Add("Edit", "x155 y125 w170 h22", currentSerial)
+    ThemedAddCard(MyGui, 5, 16, 132, 432, 214, "EMULATOR ADB TARGET")
+    ThemedAddTabText(MyGui, 5, 30, 162, 140, 20, "Emulator Provider:", "c" THEMED_CLR_INK " Background" THEMED_CLR_CARD, "s9.5 Bold")
+    local providerChoice := (ADBProvider == HABUMI_PROVIDER || ADBProvider == "Habuki") ? 3 : (ADBProvider == BLUESTACKS_PROVIDER ? 2 : 1)
+    EditADBProvider := ThemedAddTabCtrl(5, MyGui.Add("DropDownList", "x30 y184 w404 Choose" providerChoice, [GPGDE_PROVIDER, BLUESTACKS_PROVIDER, HABUMI_PROVIDER]))
     EditADBProvider.OnEvent("Change", OnADBProviderChanged)
-    TestADBBtn := MyGui.Add("Button", "x35 y158 w135 h28", "Test Connection")
-    TestADBBtn.OnEvent("Click", TestADBConnection)
-    MyGui.Add("GroupBox", "x20 y210 w320 h120", "Status")
-    ADBStatusText := MyGui.Add("Text", "x35 y235 w290 h75 +Wrap", "Not tested. Habumi uses 127.0.0.1:15555. GPGDE uses localhost:6520. BlueStacks uses its configured local port.")
-    MyGui.Add("Text", "x20 y350 w320 h60 +Wrap", "One emulator is controlled at a time. Multi-instance and simultaneous control are not supported yet.")
+
+    ThemedAddTabText(MyGui, 5, 30, 226, 110, 20, "Target Serial:", "c" THEMED_CLR_INK " Background" THEMED_CLR_CARD, "s9.5 Bold")
+    local currentSerial := (ADBProvider == HABUMI_PROVIDER || ADBProvider == "Habuki") ? HabumiSerial : (ADBProvider == GPGDE_PROVIDER ? GPGDE_SERIAL : BlueStacksSerial)
+    EditBlueStacksSerial := ThemedAddTabCtrl(5, MyGui.Add("Edit", "x144 y223 w290 h24 Background" THEMED_CLR_INPUT_BG " c" THEMED_CLR_INK, currentSerial))
+
+    ThemedAddActionButton(MyGui, 5, 30, 264, 192, 46, "TEST CONNECTION", "Verify ADB", "amber", true, TestADBConnection, THEMED_CLR_CARD_FILL)
+    ThemedAddTabText(MyGui, 5, 234, 270, 200, 38, "Runs completely in the background once calibrated.", "c" THEMED_CLR_MUTED " Background" THEMED_CLR_CARD, "s9")
+
+    ThemedAddCard(MyGui, 5, 16, 358, 432, 152, "CONNECTION STATUS")
+    ADBStatusText := ThemedAddTabCtrl(5, MyGui.Add("Text", "x28 y386 w408 h110 +Border +Wrap Background" THEMED_CLR_LOG_BG " c" THEMED_CLR_LOG_FG, "Not tested.`n• Google Play Games Dev Emulator: localhost:6520 (recommended)`n• BlueStacks: 127.0.0.1:5555 (recommended)`n• Habumi: 127.0.0.1:15555 (fallback; auto crash watchdog)"))
+    ADBStatusText.SetFont("s8.5", THEMED_FONT_MONO)
+
+    ThemedAddCard(MyGui, 5, 16, 522, 432, 72, "EMULATOR PRIORITY")
+    ThemedAddTabText(MyGui, 5, 30, 550, 404, 34, "One emulator is controlled at a time. Close the bot before opening the manual click visualizer.", "c" THEMED_CLR_MUTED " Background" THEMED_CLR_CARD, "s9")
+
+    ; Footer hint strip
+    local footerHint := MyGui.Add("Text", "x16 y604 w432 h22 +Center Background" THEMED_CLR_BG " c" THEMED_CLR_MUTED, "Drag header to move  •  Ctrl+Shift+F1 Start  •  Ctrl+Shift+F2 Pause")
+    footerHint.SetFont("s8.5", THEMED_FONT_BODY)
+
     OnADBProviderChanged()
     SetupSettingsAutoSave()
+    ThemedSwitchTab(1)
     MyGui.OnEvent("Close", (*) => ExitApp())
-    MyGui.Show("w380 h470")
+    MyGui.Show("w" winW " h" winH)
+    ThemedApplyRoundedChrome(MyGui.Hwnd)
     SetTimer(CheckBotAPI, 250)
 }
 
@@ -2925,8 +2986,15 @@ RunWaitPythonScript(args) {
     global A_ScriptDir
     outFile := A_Temp "\coc_refactor_exec_out.txt"
     try FileDelete(outFile)
-    pythonPath := EnsureVisionPythonEnvironment()
-    cmd := 'cmd.exe /c ""' pythonPath '" "' A_ScriptDir '\vision_hook.py" ' args ' > "' outFile '" 2>&1"'
+    bundledVision := FileExist(A_ScriptDir "\bin\vision\vision_hook.exe")
+        ? A_ScriptDir "\bin\vision\vision_hook.exe"
+        : A_ScriptDir "\bin\vision_hook.exe"
+    if FileExist(bundledVision) {
+        cmd := 'cmd.exe /c ""' bundledVision '" ' args ' > "' outFile '" 2>&1"'
+    } else {
+        pythonPath := EnsureVisionPythonEnvironment()
+        cmd := 'cmd.exe /c ""' pythonPath '" "' A_ScriptDir '\src\vision_hook.py" ' args ' > "' outFile '" 2>&1"'
+    }
     shell := ComObject("WScript.Shell")
     shell.Run(cmd, 0, true)
     output := ""

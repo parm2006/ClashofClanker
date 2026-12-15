@@ -1,6 +1,6 @@
 #Requires AutoHotkey v2.0
 #Warn All, StdOut
-#Include "..\bot_runtime.ahk"
+#Include "..\src\bot_runtime.ahk"
 global SessionCompletedAttacks := 0, CollectorCoords := [], EnableWallUpgrade := false
 global MinGold := 500000, MinElixir := 500000, TimerDurationMs := 0
 try {

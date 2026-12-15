@@ -14,5 +14,11 @@ __pycache__/
 *.pyc
 .venv/
 
+# Packaged release artifacts
+build/
+dist/
+src/vision_rs/target/
+
 # Local documentation & design specs
 docs/
+!docs/Tutorial.md

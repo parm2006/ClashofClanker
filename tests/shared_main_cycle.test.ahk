@@ -1,8 +1,8 @@
 #Requires AutoHotkey v2.0
 #Warn All, StdOut
-#Include "..\reload_ocr_logic.ahk"
-#Include "..\loot_ocr_logic.ahk"
-#Include "..\ADBcocbotrefactor_support.ahk"
+#Include "..\src\reload_ocr_logic.ahk"
+#Include "..\src\loot_ocr_logic.ahk"
+#Include "..\src\ADBcocbotrefactor_support.ahk"
 
 try {
     state := {collectorCount: 3, wallUpgradesEnabled: false, minGold: 500000, minElixir: 500000}

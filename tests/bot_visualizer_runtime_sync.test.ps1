@@ -32,8 +32,8 @@ if ($clear -notmatch 'RunADBTapAt\(WarLogoX, WarLogoY, 200\)' -or
     !$clear.Contains('viewport.x + viewport.width - 1 - (WarLogoX - viewport.x)')) {
     throw 'Clearing must tap both the mirrored left point and calibrated Dark Elixir point inside the Android viewport.'
 }
-$support = Get-Content -Raw (Join-Path $PSScriptRoot '..\ADBcocbotrefactor_support.ahk')
-$manual = Get-Content -Raw (Join-Path $PSScriptRoot '..\visualizer_manual_actions.ahk')
+$support = Get-Content -Raw (Join-Path $PSScriptRoot '..\src\ADBcocbotrefactor_support.ahk')
+$manual = Get-Content -Raw (Join-Path $PSScriptRoot '..\src\visualizer_manual_actions.ahk')
 if ($support -notmatch '(?s)RunMainLoop\(operations, state\)\s*\{\s*return this.RunMainCycle\(operations, state, true\)' -or
     $manual -notmatch 'ADBRefactorFlowAPI.RunMainCycle\(' -or
     $visualizer -notmatch 'ADBRefactorFlowAPI.RunHomeStage\(' -or
@@ -41,7 +41,7 @@ if ($support -notmatch '(?s)RunMainLoop\(operations, state\)\s*\{\s*return this.
     throw 'The actual bot and visualizer cycle entry points must delegate to the same shared stages.'
 }
 foreach ($source in @($main, $visualizer)) {
-    if ($source -notmatch '#include "bot_runtime.ahk"' -or
+    if ($source -notmatch '#include "src/bot_runtime.ahk"' -or
         $source -notmatch 'exitCode := RunADBProcess\(' -or
         $source -notmatch 'state := GetLiveMainCycleState\(\)') {
         throw 'Both frontends must use the same cycle state and bounded ADB execution.'

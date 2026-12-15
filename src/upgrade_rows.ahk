@@ -22,6 +22,8 @@ OpenUpgradeDrawer(kind) {
 }
 
 FindUpgradeRow(kind, selectCandidate := false, allowScroll := false) {
+    global AllowHeroUpgrades
+    skipHeroes := !(IsSet(AllowHeroUpgrades) && AllowHeroUpgrades)
     viewport := GetADBClientViewportRect()
     ; The drawer occupies the right third; exclude its title and bottom tabs.
     x := viewport.x + viewport.width * 0.67
@@ -50,7 +52,7 @@ FindUpgradeRow(kind, selectCandidate := false, allowScroll := false) {
             top := UpgradeSectionTop(result.Lines, scale)
             if top >= 0 && (sectionTop < 0 || top > sectionTop)
                 sectionTop := top
-            if kind == "builder" {
+            if kind == "builder" && skipHeroes {
                 for line in result.Lines {
                     if IsUpgradeHero(line.Text)
                         heroRows.Push({y: (line.y + line.h / 2) / scale, height: line.h / scale})
@@ -58,10 +60,10 @@ FindUpgradeRow(kind, selectCandidate := false, allowScroll := false) {
             }
           }
         }
-        LogMessage("Upgrade rows: combining contrast/text at 1x and 1.5x; hero row observations=" heroRows.Length ".")
+        LogMessage("Upgrade rows: combining contrast/text at 1x and 1.5x; skipHeroes=" (skipHeroes ? "ON" : "OFF") ", hero row observations=" heroRows.Length ".")
         for pass in passes {
             scale := pass.scale
-            candidate := SelectUpgradeRow(pass.lines, kind, continued, scale, heroRows, sectionTop)
+            candidate := SelectUpgradeRow(pass.lines, kind, continued, scale, heroRows, sectionTop, skipHeroes)
             if candidate.found {
                 point := ADBFramePointToClient(crop, candidate.x / scale, candidate.y / scale)
                 bottom := ADBFramePointToClient(crop, candidate.x / scale, candidate.y / scale + candidate.height)

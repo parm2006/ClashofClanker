@@ -1,7 +1,7 @@
 #Requires AutoHotkey v2.0
 #Warn All, StdOut
-#Include "..\OCR.ahk"
-#Include "..\upgrade_rows.ahk"
+#Include "..\src\OCR.ahk"
+#Include "..\src\upgrade_rows.ahk"
 
 ; Saved-capture integration test: no ADB connection or input is used.
 global CapturePath := A_Args.Length ? A_Args[1] : A_ScriptDir "\fixtures\upgrades\builders_hut_drawer.png"
@@ -27,7 +27,7 @@ SaveADBFrameRegionToPNG(frame, x, y, w, h, path) {
     return {x: 0, y: 0}
 }
 RunWaitPythonScript(arguments) {
-    command := '"' A_ScriptDir '\..\.venv\Scripts\python.exe" "' A_ScriptDir '\..\vision_hook.py" ' arguments
+    command := '"' A_ScriptDir '\..\.venv\Scripts\python.exe" "' A_ScriptDir '\..\src\vision_hook.py" ' arguments
     if RunWait(command, , "Hide") != 0
         throw Error("Preprocessing failed")
     return "SUCCESS:"

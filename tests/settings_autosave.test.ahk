@@ -1,6 +1,6 @@
 #Requires AutoHotkey v2.0
 #Warn All, StdOut
-#Include "..\settings_autosave.ahk"
+#Include "..\src\settings_autosave.ahk"
 global EditBattleLoad := {Value: "1500"}, EditButtonDelta := {Value: "5"}, EditDeployDelta := {Value: "15"}
 global EditMinGold := {Value: "500000"}, EditMinElixir := {Value: "500000"}
 global EditTroop1Count := {Value: "1"}, EditTroop2Count := {Value: "1"}, EditTroop3Count := {Value: "1"}

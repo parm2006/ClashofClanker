@@ -148,9 +148,9 @@ function Get-StageCodeBlock([string]$code, [string]$stageName) {
 if ($source -match '(?i)SetTimer\s*\(\s*StartAutomaticVisualizerLoop\s*,') {
     throw 'Opening the visualizer must not schedule an automatic farming loop.'
 }
-$manualPath = Join-Path $PSScriptRoot '..\visualizer_manual_actions.ahk'
+$manualPath = Join-Path $PSScriptRoot '..\src\visualizer_manual_actions.ahk'
 $manual = Get-Content -Raw -LiteralPath $manualPath
-if ($source -notmatch '#include "visualizer_manual_actions.ahk"') {
+if ($source -notmatch '#include "src/visualizer_manual_actions.ahk"') {
     throw 'Visualizer must load the manual action panel.'
 }
 foreach ($control in 'QueueVisualizerAction', 'RunManualVisualizerAction', 'RecordVisualizerVerdict', 'StopClickVisualizerStage') {
@@ -189,7 +189,7 @@ if ($source -notmatch 'AddVisualizerADBReadRegion\(adbRect.x, adbRect.y, adbRect
 # 5. Home Stage Contract
 # -----------------------------------------------------------------------------
 # Home stage runs through tap_main_attack and tap_find_match, then pauses before tap_attack_start
-$sharedFlow = Get-Content -Raw (Join-Path $PSScriptRoot '..\ADBcocbotrefactor_support.ahk')
+$sharedFlow = Get-Content -Raw (Join-Path $PSScriptRoot '..\src\ADBcocbotrefactor_support.ahk')
 $homeBlock = @(Get-AhkFunctionBodies $sharedFlow 'RunHomeStage')[0].Body
 if ($null -eq $homeBlock) {
     throw 'Visualizer must define a Home stage flow or handler.'

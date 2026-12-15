@@ -55,7 +55,7 @@ if ($inspectorSource -notmatch 'NormalizeOCRFromFileWord\(word,\s*ocrScale\)') {
     throw 'The reload inspector must remove the residual FromFile OCR scale before drawing the target.'
 }
 
-$logicSource = Get-Content -Raw (Join-Path $PSScriptRoot '..\reload_ocr_logic.ahk')
+$logicSource = Get-Content -Raw (Join-Path $PSScriptRoot '..\src\reload_ocr_logic.ahk')
 foreach ($property in 'x', 'y', 'w', 'h') {
     if ($logicSource -notmatch ($property + ':\s*word\.' + $property + '\s*/\s*scale')) {
         throw "Reload OCR normalization must divide word.$property by the residual scale."

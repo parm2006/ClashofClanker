@@ -1,6 +1,6 @@
 #Requires AutoHotkey v2.0
 #Warn All, StdOut
-#Include "..\resource_threshold_logic.ahk"
+#Include "..\src\resource_threshold_logic.ahk"
 try {
     for testColor in [0x76657E, 0x705F78, 0x270D33, 0x290F35] {
         Assert(IsDarkElixirThresholdColor(testColor), "Captured filled-bar shades must match")

@@ -25,7 +25,8 @@ UpgradeNameSimilarity(left, right) {
 }
 
 IsUpgradeHero(text) {
-    name := UpgradeRowName(text)
+    local name := UpgradeRowName(text)
+    local hero, cutoff
     for hero in ["Barbarian King", "Archer Queen", "Minion Prince", "Grand Warden", "Grand Wardon", "Dragon Duke", "Royal Champion"] {
         if InStr(name, UpgradeRowName(hero))
             return true
@@ -49,7 +50,8 @@ IsUpgradeHeading(text) {
 
 IsBlockedHeroRow(line, scale, heroRows) {
     ; OCR.FromFile scales twice internally and normalizes once; lines still need /scale.
-    centerY := (line.y + line.h / 2) / scale
+    local centerY := (line.y + line.h / 2) / scale
+    local row
     for row in heroRows {
         if Abs(centerY - row.y) <= Max(line.h / scale, row.height) * 2
             return true
@@ -80,7 +82,7 @@ PreferUpgradeCandidate(candidate, best) {
     return candidate.y < best.y
 }
 
-SelectUpgradeRow(lines, kind, continued := false, scale := 1, heroRows := false, sectionTop := -1) {
+SelectUpgradeRow(lines, kind, continued := false, scale := 1, heroRows := false, sectionTop := -1, skipHeroes := true) {
     if sectionTop < 0
         sectionTop := UpgradeSectionTop(lines, scale)
     inSection := continued || sectionTop >= 0
@@ -102,7 +104,7 @@ SelectUpgradeRow(lines, kind, continued := false, scale := 1, heroRows := false,
         if RegExMatch(line.Text, "i)^\s*\d[\d\W]*(?:[dhms]\b|$)")
             || RegExMatch(line.Text, "i)^\s*[\d\s.,'o]+\s*$") || name == "new"
             continue
-        if kind == "builder" && (IsUpgradeHero(line.Text)
+        if kind == "builder" && skipHeroes && (IsUpgradeHero(line.Text)
             || (IsObject(heroRows) && IsBlockedHeroRow(line, scale, heroRows))) {
             heroes += 1
             continue

@@ -1,6 +1,6 @@
 #Requires AutoHotkey v2.0
 #Warn All, StdOut
-#Include "..\upgrade_row_logic.ahk"
+#Include "..\src\upgrade_row_logic.ahk"
 Row(text, y) => {Text: text, x: 10, y: y, w: 200, h: 20}
 Check(value, message) {
     if !value
@@ -18,6 +18,8 @@ try {
         Row("Builder's Hut x 5", 180), Row("Other upgrades", 230), Row("Monolith", 270)]
     picked := SelectUpgradeRow(rows, "builder")
     Check(picked.found && picked.name == "Builder's Hut x 5" && picked.heroes == 2, "Skip heroes and ongoing upgrades")
+    pickedWithHeroes := SelectUpgradeRow(rows, "builder", false, 1, false, -1, false)
+    Check(pickedWithHeroes.found && pickedWithHeroes.name == "Barbarian King" && pickedWithHeroes.heroes == 0, "Allow Hero Upgrades selects first Recommended Hero row")
     Check(SelectUpgradeRow(rows, "lab").name == "Barbarian King", "Lab has no hero filter")
     Check(SelectUpgradeRow([Row("Other upgrades", 10), Row("Monolith", 50)], "builder").name == "Monolith", "Other upgrades allowed")
     for hero in ["Barbarian King", "Archer Queen", "Minion Prince", "Grand Warden", "Dragon Duke", "Royal Champion"]

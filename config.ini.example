@@ -10,12 +10,14 @@ MinGold=500000
 MinElixir=500000
 EnableLootSearch=1
 EnableWallUpgrade=0
+NoUpgrades=0
+AllowHeroUpgrades=0
 Troop1Count=14
 Troop2Count=14
 Troop3Count=14
 
 [ADB]
-Provider=Habumi
+Provider=Google Play Games Developer Emulator
 HabumiSerial=127.0.0.1:15555
 BlueStacksSerial=127.0.0.1:5555
 MainCalibrationVersion=0

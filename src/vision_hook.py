@@ -4,13 +4,22 @@ import cv2
 import numpy as np
 
 
+if getattr(sys, "frozen", False):
+    _dir = os.path.dirname(os.path.abspath(sys.executable))
+    while os.path.basename(_dir).lower() in ("vision", "bin"):
+        _dir = os.path.dirname(_dir)
+    PROJECT_ROOT = _dir
+else:
+    PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
 def run_info_match(img_path, client_height):
     img = cv2.imread(img_path)
     if img is None:
         print(f"ERROR: Could not load image from {img_path}")
         sys.exit(1)
 
-    script_dir = os.path.dirname(os.path.abspath(__file__))
+    script_dir = PROJECT_ROOT
     template_path = os.path.join(
         script_dir,
         "OCRimages",
@@ -68,7 +77,7 @@ def run_hammer_match(img_path, client_height):
         print(f"ERROR: Could not load image from {img_path}")
         sys.exit(1)
 
-    script_dir = os.path.dirname(os.path.abspath(__file__))
+    script_dir = PROJECT_ROOT
     workspace_dir = script_dir
     template_path = os.path.join(workspace_dir, "OCRimages", "cropped images", "hammer_template_trans.png")
 
@@ -131,7 +140,7 @@ def binary_template_match(region, template, whole_region=False):
 def read_fraction_ocr(img, mode):
     if mode not in ("builders", "lab"):
         raise ValueError("Unsupported fraction mode: " + mode)
-    template_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "OCRimages", "cropped images")
+    template_dir = os.path.join(PROJECT_ROOT, "OCRimages", "cropped images")
     templates = {}
     for name in ["slash"] + [str(digit) for digit in range(8)]:
         template = cv2.imread(os.path.join(template_dir, name + ".png"), cv2.IMREAD_UNCHANGED)
@@ -184,7 +193,7 @@ def run_fraction_ocr(img_path, client_height, mode):
     if result is None:
         print("FAILED: No contrast/threshold pass yielded a valid count")
         return
-    diagnostic_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scratch")
+    diagnostic_dir = os.path.join(PROJECT_ROOT, "scratch")
     os.makedirs(diagnostic_dir, exist_ok=True)
     cv2.imwrite(os.path.join(diagnostic_dir, f"availability_{mode}_ocr.png"), result["mask"])
     cv2.imwrite(os.path.join(diagnostic_dir, f"availability_{mode}_crop.png"), img)
