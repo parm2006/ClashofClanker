@@ -23,16 +23,19 @@ jobs:
 
       - name: Install AutoHotkey v2 (with Ahk2Exe)
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $ahkDir = "C:\Program Files\AutoHotkey\v2"
           $compDir = "C:\Program Files\AutoHotkey\Compiler"
-          New-Item -ItemType Directory -Force -Path $ahkDir, $compDir | Out-Null
-          $ahkZip = "$env:TEMP\ahk-v2.zip"
-          Invoke-WebRequest -Uri "https://www.autohotkey.com/download/ahk-v2.zip" -OutFile $ahkZip
-          Expand-Archive -Path $ahkZip -DestinationPath $ahkDir -Force
-          $compZip = "$env:TEMP\ahk2exe.zip"
-          Invoke-WebRequest -Uri "https://github.com/AutoHotkey/Ahk2Exe/releases/latest/download/Ahk2Exe.zip" -OutFile $compZip
-          Expand-Archive -Path $compZip -DestinationPath $compDir -Force
+          $dlDir = "$env:TEMP\ahk_dl"
+          New-Item -ItemType Directory -Force -Path $ahkDir, $compDir, $dlDir | Out-Null
+          gh release download --repo AutoHotkey/AutoHotkey --pattern "AutoHotkey_*.zip" --dir $dlDir
+          $ahkZip = Get-ChildItem $dlDir -Filter "AutoHotkey_*.zip" | Select-Object -First 1
+          Expand-Archive -Path $ahkZip.FullName -DestinationPath $ahkDir -Force
+          gh release download --repo AutoHotkey/Ahk2Exe --pattern "Ahk2Exe*.zip" --dir $dlDir
+          $compZip = Get-ChildItem $dlDir -Filter "Ahk2Exe*.zip" | Select-Object -First 1
+          Expand-Archive -Path $compZip.FullName -DestinationPath $compDir -Force
           if (!(Test-Path "$ahkDir\AutoHotkey64.exe") -or !(Test-Path "$compDir\Ahk2Exe.exe")) {
             throw "Failed to install AutoHotkey v2 / Ahk2Exe."
           }
