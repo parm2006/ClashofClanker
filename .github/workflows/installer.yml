@@ -38,18 +38,13 @@ jobs:
           $tag = "setup"
           $notesFile = Join-Path $env:RUNNER_TEMP "setup_notes.md"
           $notes = @'
-          Immutable native C++ web installer for **Clash of Clanker** (`x64`, zero external dependencies).
+          Immutable native x64 C++ installer for **Clash of Clanker** (`x64`, zero external runtimes).
 
-          ### What It Does
-          - Fetches [`SHA256SUMS.txt`](https://github.com/parm2006/ClashofClanker/releases/latest/download/SHA256SUMS.txt) and `ClashOfClanker-Portable.zip` from the latest GitHub Release over HTTPS (`WinHTTP`, TLS 1.2/1.3).
-          - Verifies the SHA-256 digest in-process via Windows CNG (`BCrypt`) before extracting in-process (`miniz`) to `%LocalAppData%\ClashOfClanker`.
-          - Preserves your existing `config.ini` calibration and settings on every update, creates Start Menu/Desktop shortcuts, and registers per-user Windows Apps uninstall (`/uninstall`).
+          - Downloads, SHA-256 verifies (`BCrypt`), and extracts the latest release to `%LocalAppData%\ClashOfClanker` over HTTPS (`WinHTTP`, TLS 1.2/1.3).
+          - Preserves your existing `config.ini` calibration and settings on updates, creates Start Menu and Desktop shortcuts, and registers per-user Windows uninstall (`/uninstall`).
+          - Hardened MSVC binary (`DllChars=0xC160`, `0 threats` via `MpCmdRun.exe`).
 
-          ### Binary Hardening
-          - Native x64 MSVC binary (`DllChars=0xC160`: `/GS`, High-Entropy ASLR, DEP/NX, Control Flow Guard `/guard:cf`, `TSAWARE`, `asInvoker` manifest).
-          - Scanned with Windows Defender CLI (`MpCmdRun.exe`: `0 threats`).
-
-          **Latest app packages & changelog:** https://github.com/parm2006/ClashofClanker/releases/latest
+          [Homepage](https://parm2006.github.io/ClashofClanker/) · [All Guides](https://parm2006.github.io/ClashofClanker/guides/) · [Latest Release Notes](https://github.com/parm2006/ClashofClanker/releases/latest)
           '@
           [System.IO.File]::WriteAllText($notesFile, $notes, [System.Text.UTF8Encoding]::new($false))
           gh release view $tag *> $null

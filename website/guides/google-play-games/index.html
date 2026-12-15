@@ -69,7 +69,7 @@
             {
               "@type": "HowToStep",
               "name": "Install Google Play Games Developer Emulator (not the consumer app)",
-              "text": "Download Google Play Games Developer Emulator from developer.android.com/games/playgames/emulator. The regular consumer Google Play Games desktop app is unsupported because it locks down ADB."
+              "text": "Download Google Play Games Developer Emulator (not the consumer app) so native ADB is enabled on localhost:6520."
             },
             {
               "@type": "HowToStep",
@@ -151,15 +151,15 @@
           <span aria-current="page">Google Play Games Setup</span>
         </nav>
         <h1>Clash of Clans Bot for Google Play Games Developer Emulator</h1>
-        <p class="intro-detail">Run Clash of Clanker 100% in the background via native ADB on <code>localhost:6520</code>—no mouse hijacking, no Python runtime, and no third-party bloatware.</p>
+        <p class="intro-detail">Run Clash of Clanker in the background via native ADB on <code>localhost:6520</code>—no mouse hijacking, no Python runtime.</p>
         <div class="guide-meta">
-          <span>Target ADB serial: <code>localhost:6520</code> (fixed)</span>
-          <span>OS: Windows 10 / 11 (64-bit)</span>
-          <span>Web installer: ~325 KB</span>
+          <span>ADB: <code>localhost:6520</code></span>
+          <span>Windows 10 / 11 (x64)</span>
+          <span>~325 KB installer</span>
         </div>
         <div class="download-actions">
           <a class="button step-download" href="https://github.com/parm2006/ClashofClanker/releases/download/setup/ClashOfClankerSetup.exe">Download ClashOfClankerSetup.exe <span aria-hidden="true">&#8595;</span></a>
-          <a class="alt-download" href="https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClanker-Portable.zip">Portable ZIP</a>
+          <a class="alt-download" href="../bluestacks/">BlueStacks 5 guide &#8594;</a>
         </div>
       </div>
     </section>
@@ -209,7 +209,7 @@
           <li>
             <div>
               <h3>Connect localhost:6520 in Clash of Clanker</h3>
-              <p>Install <a href="https://github.com/parm2006/ClashofClanker/releases/download/setup/ClashOfClankerSetup.exe">ClashOfClankerSetup.exe</a> (~325&nbsp;KB; downloads, SHA-256 verifies, and installs the ~5&nbsp;MB bundle including controller, Rust vision engine, and <code>adb.exe</code>). In <strong>Control</strong>, match <strong>Target Window Title</strong> to your emulator window. In the <strong>ADB</strong> tab, select <strong>Google Play Games Developer Emulator</strong> (serial <code>localhost:6520</code>) and click <strong>Test Connection</strong>.</p>
+              <p>Install <a href="https://github.com/parm2006/ClashofClanker/releases/download/setup/ClashOfClankerSetup.exe">ClashOfClankerSetup.exe</a> (~325&nbsp;KB). Match <strong>Target Window Title</strong> in <strong>Control</strong>, select <strong>Google Play Games Developer Emulator</strong> (<code>localhost:6520</code>) in <strong>ADB</strong>, and click <strong>Test Connection</strong>.</p>
             </div>
           </li>
           <li>
@@ -249,9 +249,9 @@
 
       <aside class="guide-cta">
         <h2>Ready to calibrate your Main Village?</h2>
-        <p>Download the ~325&nbsp;KB Windows web installer to fetch the verified ~5&nbsp;MB bundle, verify <code>localhost:6520</code> in the ADB tab, and configure your farming thresholds.</p>
+        <p>Install via <code>ClashOfClankerSetup.exe</code>, test <code>localhost:6520</code> in ADB, and configure your farming thresholds.</p>
         <div class="download-actions">
-          <a class="button step-download" href="https://github.com/parm2006/ClashofClanker/releases/download/setup/ClashOfClankerSetup.exe">Download Installer (.exe) <span aria-hidden="true">&#8595;</span></a>
+          <a class="button step-download" href="https://github.com/parm2006/ClashofClanker/releases/download/setup/ClashOfClankerSetup.exe">Download ClashOfClankerSetup.exe <span aria-hidden="true">&#8595;</span></a>
           <a class="alt-download" href="../auto-farm-upgrades/">Configure loot search &amp; upgrades <span aria-hidden="true">&#8599;</span></a>
         </div>
       </aside>
