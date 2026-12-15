@@ -64,11 +64,11 @@ if (Test-Path -LiteralPath $SrcDir) {
 }
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $SrcDir) | Out-Null
 
-Write-Host "Cloning AutoHotkey ($AhkTag) with submodules..."
+Write-Host "Cloning AutoHotkey ($AhkTag)..."
 $prevPref = $ErrorActionPreference
 $ErrorActionPreference = "Continue"
 try {
-    & git clone --depth 1 --branch $AhkTag --recurse-submodules --shallow-submodules https://github.com/AutoHotkey/AutoHotkey.git $SrcDir
+    & git clone --depth 1 --branch $AhkTag https://github.com/AutoHotkey/AutoHotkey.git $SrcDir
     if ($LASTEXITCODE -ne 0) {
         throw "git clone failed for AutoHotkey $AhkTag (exit $LASTEXITCODE)."
     }
