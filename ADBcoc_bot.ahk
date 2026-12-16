@@ -1,7 +1,7 @@
 #Requires AutoHotkey v2.0
 ;@Ahk2Exe-SetName Clash of Clanker
 ;@Ahk2Exe-SetDescription Clash of Clanker — Background ADB Clash of Clans Bot
-;@Ahk2Exe-SetVersion 3.0.4.0
+;@Ahk2Exe-SetVersion 3.0.5.0
 ;@Ahk2Exe-SetCompanyName parm2006
 ;@Ahk2Exe-SetCopyright Copyright (C) parm2006 (GNU GPL v3)
 ;@Ahk2Exe-SetOrigFilename ClashOfClanker.exe
@@ -39,7 +39,7 @@ SetTitleMatchMode 2
 ; ==============================================================================
 ; CONFIGURATION VARIABLES (GLOBAL DEFAULTS)
 ; ==============================================================================
-global BOT_VERSION := "3.0.4"
+global BOT_VERSION := "3.0.5"
 global TargetWindowTitle := "Clash of Clans"
 global ButtonDelta := 5
 global DeployDelta := 15
@@ -259,7 +259,7 @@ global LastADBFrameTick := 0
 LoadConfig()
 ; Initialize GUI
 CreateGUI()
-LogMessage("Bot initialized. Ready.")
+LogMessage("Bot " BOT_VERSION " initialized. Ready.")
 if A_Args.Length && A_Args[1] == "--wall-test"
     SetTimer(RunWallTest, -100)
 
