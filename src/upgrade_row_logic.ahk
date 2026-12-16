@@ -27,6 +27,10 @@ UpgradeNameSimilarity(left, right) {
 IsUpgradeHero(text) {
     local name := UpgradeRowName(text)
     local hero, cutoff
+    ; At small sizes Windows sometimes omits "Archer" entirely. The
+    ; distinctive second word is sufficient, unlike "Archer" on its own.
+    if RegExMatch(name, "(?:q|o)uee[a-z]?$|(?:^|royal)champion$|(?:^|minion)prince$")
+        return true
     for hero in ["Barbarian King", "Archer Queen", "Minion Prince", "Grand Warden", "Grand Wardon", "Dragon Duke", "Royal Champion"] {
         if InStr(name, UpgradeRowName(hero))
             return true

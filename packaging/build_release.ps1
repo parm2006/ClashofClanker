@@ -12,9 +12,11 @@ param(
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $DistRoot = Join-Path $RepoRoot "dist"
-$StageDir = Join-Path $DistRoot "ClashOfClanker"
-$BinDir = Join-Path $StageDir "bin"
+$AppDir = Join-Path $DistRoot "ClashOfClanker"
 $BuildTmp = Join-Path $RepoRoot "build\packaging"
+# Build packages from a clean tree, never from a user's working installation.
+$StageDir = Join-Path $BuildTmp "ClashOfClanker"
+$BinDir = Join-Path $StageDir "bin"
 $PinnedSetupExe = Join-Path $PSScriptRoot "web\ClashOfClankerSetup.exe"
 $PinnedSetupSha = Join-Path $PSScriptRoot "web\ClashOfClankerSetup.exe.sha256"
 
@@ -64,7 +66,6 @@ if (-not $CargoExe) {
 }
 
 # Clean stage, temp, and old package outputs
-if (Test-Path $StageDir) { Remove-Item -Recurse -Force $StageDir }
 if (Test-Path $BuildTmp) { Remove-Item -Recurse -Force $BuildTmp }
 New-Item -ItemType Directory -Force -Path $BinDir, $BuildTmp, $DistRoot | Out-Null
 Get-ChildItem -LiteralPath $DistRoot -File -ErrorAction SilentlyContinue | Where-Object {
@@ -279,4 +280,8 @@ if (-not $SkipDefenderScan) {
     }
 }
 
+# Refresh only bundled files. Leave config.ini and scratch history in place.
+New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
+Copy-Item -Path "$StageDir\*" -Destination $AppDir -Recurse -Force
+Write-Host "Updated local app: $AppDir"
 Write-Host "=== Build Complete ==="

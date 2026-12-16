@@ -4,7 +4,7 @@ Free, open-source clash bot for Windows updated for the current Clash of Clans U
 
 ## What it does
 
-- **Main Village** — Collects resources, checks storage thresholds, searches for bases, deploys troops/sieges/heroes/spells, triggers hero abilities, and returns home. Works with any army (spam armies like **Mass Dragons** perform best). See the [Auto-Farm & Upgrades Guide](https://parm2006.github.io/ClashofClanker/guides/auto-farm-upgrades/).
+- **Main Village** — Collects resources, checks storage thresholds, searches for bases, deploys troop slots 1–3, siege Z, heroes Q/W/E/R and spell A, triggers hero abilities, and returns home. Set taps per troop slot in Settings (14 each by default). See the [Auto-Farm & Upgrades Guide](https://parm2006.github.io/ClashofClanker/guides/auto-farm-upgrades/).
 - **Hero-safe auto-upgrades** — Uses Supercell’s **Recommended Upgrades** list for builders, lab, and walls while **skipping Heroes by default** (toggle **Allow Hero Upgrades** or **No upgrades** in **Settings**).
 - **Frameless Windows controller** — Saves settings automatically to `config.ini`, logs runs, supports auto-stop timers, includes one-click self-updates in the **Update** tab, recovers from reloads/crashes, and compares cleanly as a free [MyBot Alternative](https://parm2006.github.io/ClashofClanker/guides/mybot-alternative/).
 
@@ -12,7 +12,8 @@ Free, open-source clash bot for Windows updated for the current Clash of Clans U
 
 - Controls one emulator at a time (keep Clash of Clans in the foreground inside Android).
 - Builder Base automation is pending a new-UI update; pet and workshop upgrades are unfinished.
-- Calibration needs a visible emulator once (recalibrate if you move collectors or change resolution).
+- Minimize Google Play Games or switch desktops while ADB runs. Press **Ctrl+Shift+F3** to show the player again.
+- Recalibrate if you move collectors or change resolution.
 
 ## Quick start (Windows)
 

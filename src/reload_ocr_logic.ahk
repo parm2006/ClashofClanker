@@ -13,3 +13,9 @@ NormalizeOCRFromFileWord(word, scale) {
         h: word.h / scale
     }
 }
+
+IsInactivityAction(word, cropHeight) {
+    label := StrLower(RegExReplace(word.text, "[^a-zA-Z]", ""))
+    return word.y + word.h/2 > cropHeight*.5
+        && RegExMatch(label, "^(reload(game)?|reconnect|retry)$") != 0
+}

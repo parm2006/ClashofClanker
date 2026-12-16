@@ -3,7 +3,7 @@
 ; test_adb_refactor_interactions.ahk.
 
 global ADBRefactorSupportLoaded := true
-; Main Village spells move 75 ADB pixels per axis toward the display center.
+; Vertical distance in Android pixels. Horizontal distance follows the same setting.
 global MAIN_SPELL_INWARD_OFFSET_PIXELS := 75
 global ADBScaleX := 0.0
 global ADBScaleY := 0.0
@@ -129,16 +129,7 @@ ResolveTimerExitOkayClientPoint(
 
 IsExplicitReloadActionText(text) {
     normalized := StrLower(RegExReplace(String(text), "[^A-Za-z]", ""))
-    if (InStr(normalized, "disconnect") > 0)
-        return false
-    return InStr(normalized, "reload") > 0
-        || InStr(normalized, "retry") > 0
-        || InStr(normalized, "tryagain") > 0
-        || InStr(normalized, "reconnect") > 0
-        || InStr(normalized, "relogin") > 0
-        || InStr(normalized, "okay") > 0
-        || InStr(normalized, "connect") > 0
-        || normalized == "ok"
+    return RegExMatch(normalized, "^(reload(game)?|retry|tryagain|reconnect|relogin|okay|connect|ok)$") != 0
 }
 
 IsErrorCardColorMatch(framePath, viewportX, viewportY, viewportW, viewportH) {
@@ -310,6 +301,20 @@ _RandomizeADBRefactorPoint(point, randomIntSink) {
     }
 }
 
+; Round the distance before applying direction so left and right are symmetric.
+MainSpellHorizontalShift(vertical) => Round(vertical * 2.5)
+
+MainSpellTarget(clientX, clientY, vertical) {
+    global ADBRefactorDisplayWidth, ADBRefactorDisplayHeight
+    point := TranslateClientPointToADB(clientX, clientY)
+    horizontal := MainSpellHorizontalShift(vertical)
+    ; Cap each axis independently so a spell never aims past the center.
+    dx := (ADBRefactorDisplayWidth - 1) / 2 - point.x
+    dy := (ADBRefactorDisplayHeight - 1) / 2 - point.y
+    return {x: Round(point.x + Max(-horizontal, Min(horizontal, dx))),
+        y: Round(point.y + Max(-vertical, Min(vertical, dy)))}
+}
+
 class ADBClientInteraction {
     __New(serial, commandSink, delaySink, randomIntSink) {
         if (serial == "")
@@ -374,23 +379,7 @@ class ADBClientInteraction {
 
     PlaceShiftedTowardCenter(clientX, clientY, adbShiftPixels, intendedDelayMs := 0) {
         global ADBRefactorDisplayWidth, ADBRefactorDisplayHeight
-        point := TranslateClientPointToADB(clientX, clientY)
-        centerX := (ADBRefactorDisplayWidth - 1) / 2
-        centerY := (ADBRefactorDisplayHeight - 1) / 2
-        deltaX := centerX - point.x
-        deltaY := centerY - point.y
-        shiftX := deltaX > 0 ? adbShiftPixels : (deltaX < 0 ? -adbShiftPixels : 0)
-        shiftY := deltaY > 0 ? adbShiftPixels : (deltaY < 0 ? -adbShiftPixels : 0)
-        point := {
-            x: _ClampADBRefactorCoordinate(
-                point.x + shiftX,
-                ADBRefactorDisplayWidth
-            ),
-            y: _ClampADBRefactorCoordinate(
-                point.y + shiftY,
-                ADBRefactorDisplayHeight
-            )
-        }
+        point := MainSpellTarget(clientX, clientY, adbShiftPixels)
         point := _RandomizeADBRefactorPoint(point, this.RandomIntSink)
         this._ApplyInternalJitter(intendedDelayMs)
         this.CommandSink.Call(BuildADBTapArguments(this.Serial, point.x, point.y))
@@ -524,6 +513,20 @@ class ADBMainFlowSections {
     }
 
     RunBuilderUpgrade(thresholds, wallUpgradesEnabled) {
+        ; Only repeat if the badge confirms the previous job took a builder.
+        previousFree := 0
+        Loop {
+            free := this._TryBuilderUpgrade(thresholds, wallUpgradesEnabled, previousFree)
+            if !free
+                return previousFree > 0
+            if !wallUpgradesEnabled
+                return true
+            previousFree := free
+            thresholds := this.CheckResourceThresholds()
+        }
+    }
+
+    _TryBuilderUpgrade(thresholds, wallUpgradesEnabled, previousFree) {
         if !this._AllThresholdsMet(thresholds) {
             this._Log(
                 "Builder upgrade skipped: all three resource thresholds "
@@ -564,6 +567,10 @@ class ADBMainFlowSections {
             )
             return false
         }
+        if previousFree && builders.free != previousFree - 1 {
+            this._Log("Builder count did not drop by one. Ending building attempts for this cycle.")
+            return false
+        }
         this._Log("Builder upgrade: opening Suggested Upgrades.")
         this.Primitives.Do("open_builder_menu")
         suggestion := this.Primitives.Do("ocr_builder_suggestion")
@@ -585,7 +592,7 @@ class ADBMainFlowSections {
             this._Log(
                 "Builder upgrade failed: first confirmation tap was not sent."
             )
-            this.Primitives.Do("clear_tap")
+            this.Primitives.Do("clear_upgrade_selection")
             return false
         }
         this.Primitives.Do("wait", 300)
@@ -597,14 +604,14 @@ class ADBMainFlowSections {
             this._Log(
                 "Builder upgrade failed: second confirmation tap was not sent."
             )
-            this.Primitives.Do("clear_tap")
+            this.Primitives.Do("clear_upgrade_selection")
             return false
         }
         this.Primitives.Do("wait", 1500)
-        this._Log("Builder upgrade: clearing the selection on both sides.")
-        this.Primitives.Do("clear_tap")
+        this._Log("Builder upgrade: clearing the selection above Shop.")
+        this.Primitives.Do("clear_upgrade_selection")
         this._Log("Builder upgrade attempt complete.")
-        return true
+        return builders.free
     }
 
     RunWallUpgrades(thresholds, wallUpgradesEnabled) {
@@ -633,14 +640,16 @@ class ADBMainFlowSections {
                 ", Gold=" this._OptionalYesNo(wallState, "gold")
                 ", Elixir=" this._OptionalYesNo(wallState, "elixir") "."
         )
-        if !wallState.HasOwnProp("canUpgrade") || !wallState.canUpgrade {
-            this._Log("Wall upgrades skipped: no eligible normal builder.")
+        if !wallState.HasOwnProp("free") || wallState.free != 1 || wallState.goblin {
+            this._Log("Wall upgrades require exactly one free regular builder.")
+            return false
+        }
+        if !wallState.canUpgrade {
+            this._Log("Wall upgrades skipped: no eligible resource on the fresh frame.")
             return false
         }
         this._Log("Wall upgrades: starting the contained upgrade routine.")
-        this.Primitives.Do("perform_wall_upgrades", wallState)
-        this._Log("Wall upgrade routine complete.")
-        return true
+        return this.Primitives.Do("perform_wall_upgrades", wallState)
     }
 
     RunLabUpgrade(thresholds) {
@@ -694,12 +703,12 @@ class ADBMainFlowSections {
         this._Log("Lab upgrade: tapping the calibrated confirmation.")
         if !this.Primitives.Do("tap_upgrade_confirm") {
             this._Log("Lab upgrade failed: confirmation tap was not sent.")
-            this.Primitives.Do("clear_tap")
+            this.Primitives.Do("clear_upgrade_selection")
             return false
         }
         this.Primitives.Do("wait", 1500)
-        this._Log("Lab upgrade: clearing the selection on both sides.")
-        this.Primitives.Do("clear_tap")
+        this._Log("Lab upgrade: clearing the selection above Shop.")
+        this.Primitives.Do("clear_upgrade_selection")
         this._Log("Lab upgrade attempt complete.")
         return true
     }
@@ -716,14 +725,15 @@ class ADBMainFlowSections {
     }
 
     FindEligibleBase(minGold, minElixir) {
+        global BattleLoadDelay
         baseAttempt := 0
         Loop {
             baseAttempt += 1
             this._Log(
                 "Base search attempt " baseAttempt
-                    ": waiting 4000 ms for matchmaking."
+                    ": waiting " BattleLoadDelay " ms for matchmaking."
             )
-            this.Primitives.Do("wait", 4000)
+            this.Primitives.Do("wait", BattleLoadDelay)
             cloudCheck := 0
             Loop {
                 cloudCheck += 1
@@ -742,8 +752,8 @@ class ADBMainFlowSections {
                     this._Log("Clouds timed out after 40 checks; proceeding.")
                     break
                 }
-                this._Log("Clouds remain; waiting 2000 ms before rechecking.")
-                this.Primitives.Do("wait", 2000)
+                this._Log("Clouds remain; waiting 500 ms before rechecking.")
+                this.Primitives.Do("wait", 500)
             }
 
             this._Log(
@@ -802,81 +812,53 @@ class ADBMainFlowSections {
         global MAIN_SPELL_INWARD_OFFSET_PIXELS
         sideName := "side" this.Primitives.Do("random_side")
         this._Log("Attack: selected " sideName " for deployment.")
-        for key in ["q", "w", "e", "r"] {
-            this._Log("Deploying hero " key " on " sideName ".")
-            this.Primitives.Do("deploy_main", key, sideName)
-        }
-        this._Log("Deploying siege machine z on " sideName ".")
-        this.Primitives.Do("deploy_main", "z", sideName)
+        this.Primitives.Do("begin_battle")
         for key in ["1", "2", "3"] {
             this._Log("Deploying troop slot " key " on " sideName ".")
             this.Primitives.Do("deploy_main", key, sideName)
         }
-        for key in ["a", "s"] {
-            this._Log(
-                "Deploying spell " key " on " sideName
-                    " with a " MAIN_SPELL_INWARD_OFFSET_PIXELS
-                    "-pixel-per-axis inward shift."
-            )
-            this.Primitives.Do(
-                "deploy_spell",
-                key,
-                sideName,
-                MAIN_SPELL_INWARD_OFFSET_PIXELS
-            )
-        }
-        this._Log("Battle in progress; waiting 30000 ms.")
-        this.Primitives.Do("wait", 30000)
+        this._Log("Deploying siege machine z on " sideName ".")
+        this.Primitives.Do("deploy_main", "z", sideName)
         for key in ["q", "w", "e", "r"] {
-            this._Log("Triggering hero ability " key ".")
-            this.Primitives.Do("hero_ability", key)
+            this._Log("Deploying hero " key " on " sideName ".")
+            this.Primitives.Do("deploy_main", key, sideName)
         }
-        this._Log("Deployment and hero-ability sequence complete.")
+        this._Log(
+            "Deploying spell a on " sideName
+                " with an inward shift of " MainSpellHorizontalShift(MAIN_SPELL_INWARD_OFFSET_PIXELS)
+                " px horizontally and " MAIN_SPELL_INWARD_OFFSET_PIXELS " px vertically."
+        )
+        this.Primitives.Do("deploy_spell", "a", sideName, MAIN_SPELL_INWARD_OFFSET_PIXELS)
+        this.Primitives.Do("finish_deployment")
         return sideName
     }
 
     ReturnMainHome() {
-        attempt := 0
-        Loop {
-            attempt += 1
-            this._Log(
-                "Return Home attempt " attempt
-                    ": tapping the calibrated location."
-            )
-            this.Primitives.Do("tap_return_home")
-            this.Primitives.Do("wait", 2000)
-            this._Log(
-                "Return Home attempt " attempt
-                    ": sending the second tap for result/Star Bonus recovery."
-            )
-            this.Primitives.Do("tap_return_home")
-            this.Primitives.Do("wait", 2000)
-            frame := this._CaptureFreshFrame("home")
-            atHome := this.Primitives.Do(
-                "detect_main_home_from_frame",
-                frame
-            )
-            this._Log(
-                "Return Home attempt " attempt
-                    " detection: " (atHome ? "HOME" : "NOT HOME") "."
-            )
-            if atHome
-                break
-            if (attempt >= 50) {
-                this._Log(
-                    "Return Home reached 50 failed attempts; checking for a reload popup."
-                )
-                if this._RecoverReturnHomeAfterRetryLimit()
-                    break
-                throw Error(
-                    "Return Home failed after 50 attempts and no reload action restored Main Village."
-                )
+        ; Poll actual battle UI. Blind double taps here used to hit live slots.
+        treatTaps := 0, continued := false
+        deadline := A_TickCount + 240000
+        while A_TickCount < deadline {
+            battleState := this.Primitives.Do("poll_battle")
+            if battleState == "home"
+                return true
+            ; Re-read after every tap. Never finish a fixed burst on the village.
+            if battleState == "treat" && treatTaps < 5 && !continued {
+                treatTaps++
+                this._Log("Treat box: tap " treatTaps "/5.")
+            } else if battleState == "continue" && !continued {
+                continued := true
+                this._Log("Treat box: Continue.")
+            } else if battleState != "results" {
+                this.Primitives.Do("wait", 650)
+                continue
             }
+            if !this.Primitives.Do("tap_return_home")
+                throw Error("Return Home or treat tap failed. Check the ADB connection and calibration.")
+            this.Primitives.Do("wait", battleState == "results" ? 1500 : 650)
         }
-        this._Log("Home confirmed; resetting the Main Village viewport.")
-        this.Primitives.Do("reset_main_viewport")
-        this._Log("Return Home complete.")
-        return true
+        if this._RecoverReturnHomeAfterRetryLimit()
+            return true
+        throw Error("Timed out waiting for Main Village after battle.")
     }
 
     _RecoverReturnHomeAfterRetryLimit() {
@@ -1124,7 +1106,9 @@ class ADBRefactorFlowController {
         operations.Do("log", "Startup: validating client-to-ADB calibration.")
         operations.Do("verify_calibration")
         operations.Do("log", "Startup: calibration is valid.")
-        if (state.timerMs > 0) {
+        if state.HasOwnProp("resume") && state.resume {
+            operations.Do("log", "Startup: keeping the existing auto-stop timer.")
+        } else if (state.timerMs > 0) {
             operations.Do(
                 "log",
                 "Startup: starting auto-stop timer for "
@@ -1178,18 +1162,20 @@ class ADBRefactorFlowController {
         }
         if (village != "main")
             throw Error("Home stage requires the Main Village; detected " village ".")
-        operations.Do("reset_main_viewport")
         operations.Do("collect_resources", state.collectorCount)
         thresholds := operations.Do("check_resource_thresholds")
-        operations.Do("run_builder_upgrade", thresholds, state.wallUpgradesEnabled)
-        operations.Do("run_wall_upgrades", thresholds, state.wallUpgradesEnabled)
+        built := operations.Do("run_builder_upgrade", thresholds, state.wallUpgradesEnabled)
+        walled := operations.Do("run_wall_upgrades", thresholds, state.wallUpgradesEnabled)
+        if state.wallUpgradesEnabled && (built || walled)
+            thresholds := operations.Do("check_resource_thresholds")
         operations.Do("run_lab_upgrade", thresholds)
         operations.Do("tap_main_attack")
         operations.Do("tap_find_match")
     }
 
-    RunAttackStage(operations, state) {
-        this.VerifyMainReady(operations)
+    RunAttackStage(operations, state, verified := false) {
+        if !verified
+            this.VerifyMainReady(operations)
         operations.Do("tap_attack_start")
         operations.Do("find_eligible_base", state.minGold, state.minElixir)
         operations.Do("attack_main_base")
@@ -1200,7 +1186,7 @@ class ADBRefactorFlowController {
         operations.Do("log", "Shared Main cycle: Home stage.")
         this.RunHomeStage(operations, state)
         operations.Do("log", "Shared Main cycle: Attack stage.")
-        this.RunAttackStage(operations, state)
+        this.RunAttackStage(operations, state, true)
         if completeLifecycle
             operations.Do("finish_main_cycle")
     }

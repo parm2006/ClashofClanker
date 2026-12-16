@@ -1,18 +1,19 @@
 #Include "upgrade_row_logic.ahk"
+#Include "drawer_scan.ahk"
 
 OpenUpgradeDrawer(kind) {
     global BuilderFaceX, BuilderFaceY
     if kind != "builder" && kind != "lab"
         throw Error("Unknown upgrade drawer: " kind)
     x := BuilderFaceX
-    y := BuilderFaceY
-    LogMessage("Opening " kind " drawer through calibrated badge at (" x ", " y ").")
+    viewport := GetADBClientViewportRect()
+    y := BuilderFaceY - Round(viewport.height*.030)
+    LogMessage("Opening " kind " drawer through calibrated builder face at (" x ", " y ").")
     if !RunADBTapAt(x, y, 200) || !SafeFlowWait(800)
         throw Error("Could not open the " kind " upgrade drawer.")
     if kind == "lab" {
-        viewport := GetADBClientViewportRect()
         ; Laboratory is the second of the four tabs along the drawer bottom.
-        tabX := viewport.x + viewport.width * (0.67 + 0.32 * 0.375)
+        tabX := viewport.x + viewport.width - viewport.height * .478 * .625
         tabY := viewport.y + viewport.height * 0.94
         LogMessage("Selecting Laboratory drawer tab before upgrade OCR.")
         if !RunADBTapAt(tabX, tabY, 200) || !SafeFlowWait(800)
@@ -24,6 +25,8 @@ OpenUpgradeDrawer(kind) {
 FindUpgradeRow(kind, selectCandidate := false, allowScroll := false) {
     global AllowHeroUpgrades
     skipHeroes := !(IsSet(AllowHeroUpgrades) && AllowHeroUpgrades)
+    if kind == "builder" || kind == "wall"
+        return ScanBuildingDrawer(kind, selectCandidate, allowScroll, skipHeroes)
     viewport := GetADBClientViewportRect()
     ; The drawer occupies the right third; exclude its title and bottom tabs.
     x := viewport.x + viewport.width * 0.67

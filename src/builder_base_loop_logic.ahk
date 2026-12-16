@@ -78,6 +78,7 @@ class BuilderBaseFlow {
                 continue
             }
 
+            this.Primitives.Do("check_builder_speed", frame)
             threeStars := this.Primitives.Do(
                 "analyze_builder_three_stars",
                 frame
@@ -142,9 +143,15 @@ class BuilderBaseFlow {
                 this.State.stageTwoDeployed := false
                 return "stopped"
             }
-            if !this._Wait(15000) {
-                this.State.stageTwoDeployed := false
-                return "stopped"
+            ; Check the speed control during the stage-two wait as well.
+            Loop 3 {
+                if !this._Wait(4000) {
+                    this.State.stageTwoDeployed := false
+                    return "stopped"
+                }
+                frame := this.Primitives.Do("capture_builder_frame", "stage_two_speed")
+                if this._IsValidFrame(frame)
+                    this.Primitives.Do("check_builder_speed", frame)
             }
 
             this.Primitives.Do("tap_return_home")

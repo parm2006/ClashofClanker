@@ -159,7 +159,7 @@ foreach ($control in 'QueueVisualizerAction', 'RunManualVisualizerAction', 'Reco
 if ($manual -match 'SetTimer\(RunManualVisualizerAction, -(?:2000|250)\)') {
     throw 'Manual test completion must not schedule another action.'
 }
-foreach ($pathId in 'path_builder', 'path_lab', 'path_walls', 'path_return', 'cast:a', 'cast:s', 'ability:q', 'bb_phase2') {
+foreach ($pathId in 'path_builder', 'path_lab', 'path_walls', 'path_return', 'cast:a', 'spell_line:a', 'ability:q', 'bb_phase2') {
     if ($manual -notmatch [regex]::Escape($pathId)) { throw "Missing independently testable path: $pathId" }
 }
 $groups = @(Get-AhkFunctionBodies $manual 'ManualVisualizerGroups')[0].Body

@@ -1,0 +1,273 @@
+; Shared by the controller and click visualizer. Keep one input in flight at
+; a time so Pause and battle overlays can interrupt even a long troop line.
+DeployMainLine(key, count, x1, y1, x2, y2, delay, shift, battle) {
+    global IsRunning
+    Loop count {
+        if !IsRunning
+            throw Error("Deployment cancelled.")
+        first := A_Index == 1
+        interrupted := false
+        if IsObject(battle) {
+            interrupted := battle.BeforeDrop(shift && Mod(A_Index, 3) == 1)
+            if battle.Ended
+                return
+        }
+        if (first || interrupted) && !SendKey(key)
+            throw Error("Could not select battle slot " key ".")
+        t := count > 1 ? (A_Index - 1) / (count - 1) : 0.5
+        x := x1 + t * (x2 - x1), y := y1 + t * (y2 - y1)
+        placed := shift ? RunADBShiftedPlacementAt(x, y, shift, delay) : RunADBTapAt(x, y, delay)
+        if !placed
+            throw Error("Placement failed for " key ".")
+        if IsObject(battle)
+            battle.RecordDrop(key, A_TickCount)
+    }
+}
+
+MainDeploymentMidpoint(side) {
+    return {x: (side.startX + side.endX) / 2, y: (side.startY + side.endY) / 2}
+}
+
+class MainBattleMonitor {
+    FirstDrop := 0
+    FirstHero := 0
+    AbilitiesSent := false
+    LastSpeedTap := 0
+    LastProbe := 0
+    Ended := false
+
+    RecordDrop(key, now) {
+        if !this.FirstDrop
+            this.FirstDrop := now
+        if !this.FirstHero && InStr("qwer", key)
+            this.FirstHero := now
+    }
+
+    AbilitiesDue(now) {
+        return !this.AbilitiesSent && this.FirstHero && now - this.FirstHero >= 30000
+    }
+
+    SpeedDue(now) {
+        return this.FirstDrop && now - this.FirstDrop >= 120000
+            && (!this.LastSpeedTap || now - this.LastSpeedTap >= 3000)
+    }
+
+    BeforeDrop(force) {
+        if this.Ended || !this.FirstDrop
+            return false
+        if !force && A_TickCount - Max(this.FirstDrop, this.LastProbe) < 4000 && !this.AbilitiesDue(A_TickCount)
+            return false
+        interrupted := false
+        Loop 60 {
+            state := this.Poll(true)
+            if state != "overlay"
+                return interrupted || state == "ability"
+            interrupted := true
+            if !SafeSleep(300)
+                throw Error("Deployment cancelled.")
+        }
+        throw Error("Reward overlay did not clear. Pausing deployment.")
+    }
+
+    ReadFrame() => BattleScreen.Capture()
+
+    Poll(deploying := false) {
+        screen := this.ReadFrame()
+        this.LastProbe := A_TickCount
+        ; Event cards expire by themselves, including on the victory screen.
+        if screen.RewardCards()
+            return "overlay"
+        if treat := screen.TreatState() {
+            this.Ended := true
+            return treat
+        }
+        if screen.Results() {
+            this.Ended := true
+            return "results"
+        }
+        if !this.Ended && this.SpeedDue(A_TickCount) && (button := screen.OneX()) {
+            this.LastSpeedTap := A_TickCount
+            if RunADBDirectTapAt(button.x, button.y)
+                LogMessage("Battle speed: tapped 1x after two minutes.")
+            return "waiting"
+        }
+        if screen.InBattle() {
+            if !this.Ended && this.AbilitiesDue(A_TickCount) {
+                this.AbilitiesSent := true
+                LogMessage("Using hero abilities " Round((A_TickCount - this.FirstHero) / 1000, 1) "s after first hero.")
+                for key in ["q", "w", "e", "r"] {
+                    if !SendKey(key)
+                        throw Error("Hero ability input failed for " key ".")
+                }
+                return "ability"
+            }
+        } else if !deploying {
+            if screen.Village() == "main" {
+                this.Ended := true
+                return "home"
+            }
+        }
+        return "waiting"
+    }
+}
+
+#Include "frame_pixels.ahk"
+
+class BattleScreen extends FramePixels {
+    ; Raw screencap avoids PNG compression on the emulator. Android uses
+    ; 12- or 16-byte headers and RGBA/RGBX pixels. Fall back for other formats.
+    static Capture() {
+        static rawSupported := true
+        if rawSupported {
+            ready := EnsureADBActionReady()
+            if !ready.Ok
+                throw Error(ready.Message)
+            serial := ready.Serial
+            path := A_ScriptDir "\scratch\battle.rgba"
+            command := A_ComSpec ' /D /S /C ""' ResolveADBPath() '" -s ' QuoteADBArgument(serial) ' exec-out screencap > "' path '" 2>nul"'
+            try {
+                if RunADBProcess(command, 8) == 0 {
+                    data := FileRead(path, "RAW")
+                    if data.Size >= 16 {
+                        w := NumGet(data, 0, "uint"), h := NumGet(data, 4, "uint")
+                        fmt := NumGet(data, 8, "uint")
+                        header := data.Size - w * h * 4
+                        if w > h && h > 0 && (fmt == 1 || fmt == 2) && (header == 12 || header == 16)
+                            return BattleScreen(data, w, h, header)
+                    }
+                }
+            } finally {
+                try FileDelete(path)
+            }
+            rawSupported := false
+        }
+        frame := LiveADBFlowPrimitives().CaptureFreshFrame("battle")
+        return BattleScreen(frame.path)
+    }
+
+    Village() {
+        ; Home has a yellow Battle button. A battle and the shop can also
+        ; display resources, so an icon by itself cannot establish home.
+        h := this.h
+        if !this.Color(h*.033, h*.922, "gold") || !this.Color(h*.16, h*.922, "gold")
+            return "battle"
+        third := this.ResourceIcon(.160)
+        if third == "gem"
+            return "builder"
+        if third == "dark" && this.ResourceIcon(.216) == "gem"
+            return "main"
+        return "battle"
+    }
+
+    ResourceIcon(row) {
+        ; Sample inside the icon, away from the dark bar and its white text.
+        ; In Builder Base the green gem replaces the Dark Elixir drop.
+        gem := 0, dark := 0
+        for inset in [.030, .037, .044] {
+            for dy in [-.006, 0, .006] {
+                c := this.Pixel(this.w - this.h*inset, this.h*(row + dy))
+                r := c >> 16, g := (c >> 8) & 255, b := c & 255
+                if g > 135 && g > r + 5 && g > b + 50
+                    gem++
+                if r < 105 && g < 85 && b < 115 && b > g + 6 && r > g + 3
+                    dark++
+            }
+        }
+        return gem >= 5 ? "gem" : dark >= 4 ? "dark" : ""
+    }
+
+    InBattle() {
+        ; Red End Battle/Surrender button anchored to lower left.
+        for y in [0.78, 0.80, 0.815] {
+            if this.Color(this.h * 0.18, this.h * y, "red")
+                && (this.Color(this.h * 0.035, this.h * y, "red")
+                || this.Color(this.h * 0.255, this.h * y, "red"))
+                return true
+        }
+        return false
+    }
+
+    Results() {
+        ; Both sides of the centered green Return Home button.
+        for y in [0.85, 0.875, 0.89] {
+            if this.Color(this.w/2 - this.h*0.09, this.h*y, "green")
+                && this.Color(this.w/2 + this.h*0.09, this.h*y, "green")
+                && this.Color(this.w/2, this.h*0.94, "black")
+                && !this.InBattle()
+                return true
+        }
+        return false
+    }
+
+    OneX() {
+        ; Locate the lime button and the narrow white 1 with dark outline.
+        ; A 4 has a wide white crossbar extending left of the vertical stem.
+        h := this.h
+        for cy in [0.58, 0.578, 0.582, 0.505, 0.50] {
+            for inset in [0.056, 0.134, 0.055, 0.057, 0.054, 0.058, 0.133, 0.135] {
+                x := this.w - h * inset, y := h * cy
+                if !this.Color(x, y - h*0.032, "green") || !this.Color(x, y + h*0.030, "green")
+                    continue
+                if this.Color(x - h*0.011, y - h*0.004, "white")
+                    && this.Color(x + h*0.009, y - h*0.004, "white")
+                    && this.Color(x - h*0.023, y, "green")
+                    && this.Color(x - h*0.010, y + h*0.013, "black")
+                    && !this.Color(x - h*0.021, y - h*0.002, "white")
+                    return {x: x, y: y}
+            }
+        }
+        return false
+    }
+
+    CardEdge(x, y) {
+        return this.Color(x, y, "silver") || this.Color(x, y, "gold")
+    }
+
+    RewardCards() {
+        ; The reference is cropped horizontally. Find the six tall card
+        ; edges instead of assuming that the middle card is screen center.
+        h := this.h, edges := []
+        step := Max(1, Round(h / 450))
+        Loop Floor(this.w / step) {
+            x := A_Index * step
+            if !this.CardEdge(x, h*0.41) || !this.CardEdge(x, h*0.52) || !this.CardEdge(x, h*0.65)
+                continue
+            if !edges.Length || x - edges[-1] > h*0.03
+                edges.Push(x)
+        }
+        Loop Max(0, edges.Length - 5) {
+            i := A_Index, width := edges[i+1] - edges[i]
+            gap := edges[i+2] - edges[i+1]
+            if width < h*0.24 || width > h*0.39 || gap < h*0.045 || gap > h*0.13
+                continue
+            if Abs(edges[i+3] - edges[i+2] - width) > h*0.025
+                || Abs(edges[i+5] - edges[i+4] - width) > h*0.025
+                || Abs(edges[i+4] - edges[i+3] - gap) > h*0.025
+                continue
+            mid := edges[i+2] + width/2
+            for y in [0.065, 0.10, 0.14, 0.16, 0.18, 0.265, 0.28, 0.30] {
+                if this.Color(mid - width*0.8, h*y, "red") && this.Color(mid + width*0.8, h*y, "red")
+                    return true
+            }
+        }
+        return false
+    }
+
+    TreatState() {
+        ; A common wooden board below both the toolbox and the delivered item.
+        ; Use the red lid and brass base so the number of stars/pins can vary.
+        h := this.h, x := this.w/2
+        if !this.Color(x, h*.65, "wood")
+            return ""
+        if this.Color(x - h*.11, h*.40, "red") && this.Color(x + h*.10, h*.40, "red")
+            && this.Color(x - h*.07, h*.65, "gold") && this.Color(x, h*.65, "gold")
+            && this.Color(x - h*.10, h*.82, "pinStrip") && this.Color(x + h*.10, h*.82, "pinStrip")
+            return "treat"
+        if this.Color(x - h*.20, h*.60, "wood") && this.Color(x + h*.20, h*.60, "wood")
+            && this.Color(x, h*.70, "black")
+            && this.Color(x - h*.10, h*.82, "green") && this.Color(x + h*.10, h*.82, "green")
+            && this.Color(x - h*.10, h*.89, "green") && this.Color(x + h*.10, h*.89, "green")
+            return "continue"
+        return ""
+    }
+}

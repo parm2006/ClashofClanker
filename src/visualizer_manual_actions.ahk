@@ -23,19 +23,19 @@ ManualVisualizerGroups() {
             ["screenshot", "Capture current frame", "read"], ["village", "Detect village", "read"],
             ["thresholds", "Read resource thresholds", "read"], ["builders", "Read free builders", "read"],
             ["lab", "Read laboratory status", "read"], ["loot", "Read available loot", "read"],
-            ["clouds", "Detect clouds", "read"], ["troop_counts", "Read troop counts", "read"],
+            ["clouds", "Detect clouds", "read"],
             ["reload_scan", "Find Reload button", "read"], ["home_check", "Detect home screen", "read"],
             ["timer", "Read auto-stop timer", "read"]]},
         {name: "Navigation", help: "Live inputs. Put the game on the matching screen first; each button runs once.", items: [
-            ["clear", "Clear: left side + Dark Elixir", "input"], ["reset", "Reset zoom + position", "input"],
+            ["clear", "Clear above Shop", "input"], ["reset", "Reset zoom + position", "input"],
             ["pinch", "Zoom out only", "input"], ["pan", "Pan toward top-left once", "input"],
             ["attack", "Tap Battle / Attack", "input"], ["find_match", "Tap Find a Match", "input"],
             ["attack_start", "Tap green Attack!", "input"], ["next", "Tap Next base", "input"],
             ["return_tap", "Tap Return Home once", "input"], ["escape", "Send Android Back", "input"],
             ["collector", "Tap selected collector", "input"], ["recover", "Reopen Clash from launcher", "input"],
             ["reload_tap", "Tap found Reload button", "input"]]},
-        {name: "Upgrades", help: "Open the drawer through the Builder count icon first, read a candidate, then select it. Confirm Upgrade is a separate live input that can spend resources.", items: [
-            ["open_drawer", "Open drawer via Builder count", "input"], ["builder_badge", "Tap Builder count badge", "input"],
+        {name: "Upgrades", help: "Open the drawer through the builder face first, read a candidate, then select it. Confirm Upgrade is a separate live input that can spend resources.", items: [
+            ["open_drawer", "Open drawer via builder face", "input"], ["builder_badge", "Tap builder face", "input"],
             ["lab_badge", "Tap Lab count badge", "input"], ["builder_tab", "Tap Builder drawer tab", "input"],
             ["lab_tab", "Tap Laboratory drawer tab", "input"],
             ["builder_scan", "Read building candidate", "read"], ["builder_suggestion", "Select + confirm building (spends)", "input"],
@@ -52,15 +52,15 @@ ManualVisualizerGroups() {
             ["slot:1", "Select troop 1", "input"], ["slot:2", "Select troop 2", "input"], ["slot:3", "Select troop 3", "input"],
             ["slot:z", "Select siege (Z)", "input"], ["slot:q", "Select hero Q", "input"], ["slot:w", "Select hero W", "input"],
             ["slot:e", "Select hero E", "input"], ["slot:r", "Select hero R", "input"],
-            ["slot:a", "Select spell A", "input"], ["slot:s", "Select spell S", "input"]]},
+            ["slot:a", "Select spell A", "input"]]},
         {name: "Deploy", help: "Choose a side above. Draw targets sends no input. Single casts isolate spell placement; line buttons use the bot's full deployment counts.", items: [
             ["draw_side", "Draw side + shifted spell line", "draw"], ["deploy:1", "Deploy troop 1 line", "input"],
             ["deploy:2", "Deploy troop 2 line", "input"], ["deploy:3", "Deploy troop 3 line", "input"],
             ["deploy:z", "Deploy siege once", "input"], ["deploy:q", "Deploy hero Q once", "input"],
             ["deploy:w", "Deploy hero W once", "input"], ["deploy:e", "Deploy hero E once", "input"],
             ["deploy:r", "Deploy hero R once", "input"], ["cast:a", "Cast spell A once", "input"],
-            ["cast:s", "Cast spell S once", "input"], ["spell_line:a", "Deploy full spell A line", "input"],
-            ["spell_line:s", "Deploy full spell S line", "input"], ["place_start", "Tap side start (current unit)", "input"],
+            ["spell_line:a", "Deploy full spell A line", "input"],
+            ["place_start", "Tap side start (current unit)", "input"],
             ["place_end", "Tap side end (current unit)", "input"]]},
         {name: "Abilities", help: "Use during an attack after the corresponding hero has deployed. Buttons send exactly the production hero-ability inputs.", items: [
             ["ability:q", "Trigger hero Q ability", "input"], ["ability:w", "Trigger hero W ability", "input"],
@@ -110,7 +110,7 @@ CreateClickVisualizerGUI() {
             VisualizerActionButtons.Push({control: button, available: item[3] != "todo", id: item[1]})
         }
         if (group.name == "Calibration") {
-            CalibrationText := MyGui.Add("Text", "x30 y267 w680 h142 +Border +Wrap", "Calibration is inactive. Main: 30 steps. Builder Base: 13 steps.`n`nFor troop placement, choose both endpoints so the entire line is outside the red area, with room for tap jitter.`n`nSpell shift is now 75 ADB pixels per axis toward the center.")
+            CalibrationText := MyGui.Add("Text", "x30 y267 w680 h142 +Border +Wrap", "Calibration is inactive. Main: 30 steps. Builder Base: 13 steps.`n`nFor troop placement, choose both endpoints so the entire line is outside the red area, with room for tap jitter.`n`nSpell targets move inward up to 188 Android pixels horizontally and 75 vertically.")
             MyGui.Add("Text", "x30 y423 w180 h22", "Registered collectors:")
             TextCollectorCount := MyGui.Add("Text", "x215 y423 w80 h22", String(CollectorCoords.Length))
         }
@@ -219,6 +219,7 @@ RunManualVisualizerAction() {
     global VisualizerLastAction, VisualizerLastLabel, VisualizerLastMode, VisualizerInputCount, VisualizerInputFailed
     global VisualizerResultText, StatusText, VisualizerReviewButtons
     global VisualizerActionExecuting, ADBBBCalibrationVersion, ADB_COORDINATE_VERSION
+    guard := BotRunGuard()
     VisualizerActionExecuting := true
     IsRunning := true, IsBBRunning := false
     LogMessage("MANUAL BEGIN [" VisualizerLastAction "] " VisualizerLastLabel)
@@ -313,6 +314,7 @@ PlayVisualizerStage() {
 
 StopClickVisualizerStage() {
     global IsRunning, IsBBRunning, IsStarting, VisualizerCancelled, StatusText
+    BotRunGuard.Cancelled := true
     VisualizerCancelled := true
     IsRunning := false, IsBBRunning := false, IsStarting := false
     global VisualizerActionExecuting, VisualizerStageRunning
@@ -370,7 +372,6 @@ DispatchManualVisualizerAction(id) {
         case "lab": return ReadLabAvailabilityFromADBFrame(CaptureADBFrame(true))
         case "loot": return ReadLootFromADBFrame(CaptureADBFrame(true))
         case "clouds": return AreCloudsPresentInADBFrame(CaptureADBFrame(true))
-        case "troop_counts": return GetTroopCountsBattle()
         case "reload_scan": return CacheManualVisualizerPoint("reload", FindReloadActionFromADBFrame(primitives.CaptureFreshFrame("reload")))
         case "home_check": return DetectVillageFromADBFrame(CaptureADBFrame(true)) == "main"
         case "timer": return {durationMs: TimerDurationMs, startedAt: TimerStartTick, elapsed: IsTimerUp()}
@@ -462,7 +463,13 @@ DispatchManualVisualizerAction(id) {
             return "Tapped " CollectorCoords.Length " collectors (no random collection roll)."
         case "path_enter": return operations.Do("enter_main_battle")
         case "path_search": return operations.Do("find_eligible_base", MinGold, MinElixir)
-        case "path_attack": return operations.Do("attack_main_base")
+        case "path_attack":
+            side := operations.Do("attack_main_base")
+            while !primitives.Battle.AbilitiesSent && !primitives.Battle.Ended {
+                operations.Do("wait", 500)
+                operations.Do("poll_battle")
+            }
+            return side
         case "path_return": return operations.Do("return_main_home")
         case "path_home":
             RunVisualizerHomeStage()

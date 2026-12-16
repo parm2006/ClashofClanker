@@ -31,3 +31,25 @@ AutoSaveSettings(*) {
         LogMessage("Settings not saved: " err.Message)
     }
 }
+
+ApplyADBTarget(provider, serialText) {
+    global ADBProvider, BlueStacksSerial, HabumiSerial, HABUMI_PROVIDER, GPGDE_PROVIDER
+    global ADBConnectionSerial, ADBHelperSerial, ADBDisplaySerial
+    global IsStarting, IsRunning, IsBBRunning, IsCalibrating, IsBBCalibrating
+    ; Resolve both identities before changing any stored serial. Google Play
+    ; has a fixed endpoint independent of the last BlueStacks setting.
+    serial := ResolveADBSerial(provider, serialText)
+    if provider == ADBProvider && serial == GetSelectedADBSerial()
+        return
+    if IsStarting || IsRunning || IsBBRunning || IsCalibrating || IsBBCalibrating
+        throw Error("Pause the bot and finish calibration before changing the ADB device.")
+    if provider == HABUMI_PROVIDER || provider == "Habuki"
+        HabumiSerial := serial
+    else if provider != GPGDE_PROVIDER
+        BlueStacksSerial := serial
+    ADBProvider := provider
+    ADBConnectionSerial := "", ADBHelperSerial := "", ADBDisplaySerial := ""
+    ; Keep the stored coordinates bound to their original provider/serial.
+    ; ValidateADBViewportRuntime rejects them while another device is selected.
+    InvalidateADBClientMapping()
+}

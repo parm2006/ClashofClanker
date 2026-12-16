@@ -12,14 +12,14 @@ function Get-RuntimeBlock([string]$source, [string]$name) {
 }
 
 $sharedBehavior = @(
-    'LoadConfig', 'SaveConfig', 'ResolveADBSerial', 'ValidateBlueStacksSerial',
+    'LoadConfig', 'SaveConfig', 'ApplyAndSaveSettings', 'TestADBConnection', 'ResolveADBSerial', 'ValidateBlueStacksSerial',
     'GetSelectedADBSerial', 'EnsureADBConnection', 'GetADBDisplaySize', 'IsClashForeground',
     'GetBuilderCount', 'IsLabBusy', 'GetBuilderCropRegion', 'GetLabCropRegion',
     'ReadBuilderAvailabilityFromADBFrame', 'ReadLabAvailabilityFromADBFrame',
     'FindFlowSuggestedUpgrade', 'ReadResourceThresholdsFromADBFrame', 'IsDarkElixirBarFilled', 'ReadLootValueFromADBFrame', 'ReadLootFromADBFrame',
     'FindTemplateUpgradeButton', 'DeployTroopLine', 'DeploySinglePoint',
-    'DeployShiftedSpellLine', 'SelectBattleSlot', 'SendKey', 'CloseDrawer', 'FlowClearTap',
-    'LiveADBFlowPrimitives', 'LiveBuilderBasePrimitives', 'StartBotLoop', 'RunBuilderBaseLoop'
+    'ConfiguredTroopCounts', 'RunADBInteractionCommand', 'DeployShiftedSpellLine', 'SelectBattleSlot', 'SendKey', 'CloseDrawer', 'FlowClearTap', 'DetectVillageFromADBFrame',
+    'LiveADBFlowPrimitives', 'LiveBuilderBasePrimitives', 'AnalyzeLiveBuilderBaseThreeStars', 'StartBotLoop', 'RunBuilderBaseLoop'
 )
 foreach ($name in $sharedBehavior) {
     if ((Get-RuntimeBlock $main $name) -cne (Get-RuntimeBlock $visualizer $name)) {
@@ -27,10 +27,9 @@ foreach ($name in $sharedBehavior) {
     }
 }
 $clear = Get-RuntimeBlock $main 'FlowClearTap'
-if ($clear -notmatch 'RunADBTapAt\(WarLogoX, WarLogoY, 200\)' -or
-    $clear -notmatch 'RunADBTapAt\(oppositeX, WarLogoY, 200\)' -or
-    !$clear.Contains('viewport.x + viewport.width - 1 - (WarLogoX - viewport.x)')) {
-    throw 'Clearing must tap both the mirrored left point and calibrated Dark Elixir point inside the Android viewport.'
+if (!$clear.Contains('viewport.height * .373') -or $clear.Contains('WarLogo') -or
+    ([regex]::Matches($clear, 'RunADBTapAt\(')).Count -ne 1) {
+    throw 'Use one clear tap between the resource bars and Shop.'
 }
 $support = Get-Content -Raw (Join-Path $PSScriptRoot '..\src\ADBcocbotrefactor_support.ahk')
 $manual = Get-Content -Raw (Join-Path $PSScriptRoot '..\src\visualizer_manual_actions.ahk')
@@ -41,6 +40,12 @@ if ($support -notmatch '(?s)RunMainLoop\(operations, state\)\s*\{\s*return this.
     throw 'The actual bot and visualizer cycle entry points must delegate to the same shared stages.'
 }
 foreach ($source in @($main, $visualizer)) {
+    if ($source -match 'GetTroopCountsBattle|coc_refactor_troop_counts' -or
+        $source -notmatch 'this\.TroopCounts := ConfiguredTroopCounts\(\)' -or
+        $source -notmatch 'DeployShiftedSpellLine\(key, 7, Sides\[sideIndex\]' -or
+        $source -notmatch '#include "src/loot_reader.ahk"') {
+        throw 'Deployment must use configured troop taps, seven spell taps and the shared loot reader.'
+    }
     if ($source -notmatch '#include "src/bot_runtime.ahk"' -or
         $source -notmatch 'exitCode := RunADBProcess\(' -or
         $source -notmatch 'state := GetLiveMainCycleState\(\)') {

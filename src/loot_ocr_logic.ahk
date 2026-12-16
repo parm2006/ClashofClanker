@@ -2,52 +2,46 @@
 
 global LootOCRLogicLoaded := true
 
-SelectLootConsensus(readings) {
-    frequencies := Map()
-    validReadings := []
-    for reading in readings {
-        if !IsNumber(reading)
-            continue
-        value := Number(reading)
-        if (value <= 0 || value != Floor(value))
-            continue
-        roundedValue := Round(value / 1000) * 1000
-        validReadings.Push(roundedValue)
-        frequencies[roundedValue] := frequencies.Has(roundedValue)
-            ? frequencies[roundedValue] + 1
-            : 1
-    }
-    if (validReadings.Length == 0) {
-        return {
-            valid: false,
-            value: 0,
-            reason: "no_integer",
-            agreement: 0,
-            readingCount: 0
-        }
-    }
+ParseLootAmount(raw) {
+    ; Only repair digit-like glyphs inside a single numeric line. Never
+    ; concatenate a heading, event multiplier or a second resource row.
+    raw := Trim(raw, " .,_")
+    if !RegExMatch(raw, "[0-9]") || RegExMatch(raw, "\R")
+        return ""
+    digits := RegExReplace(raw, "[\h,.]+", " ")
+    digits := RegExReplace(digits, "[iIl|!]", "1")
+    digits := RegExReplace(digits, "[oO]", "0")
+    digits := RegExReplace(digits, "[sS]", "5")
+    digits := StrReplace(digits, "B", "8", true)
+    digits := StrReplace(digits, "b", "6", true)
+    digits := RegExReplace(digits, "[gq]", "9")
+    digits := RegExReplace(digits, "[zZ]", "2")
+    if !RegExMatch(digits, "^(?:[0-9]{1,8}|[0-9]{1,3}(?: [0-9]{3}){1,2})$")
+        return ""
+    digits := StrReplace(digits, " ", "")
+    if StrLen(digits) > 8 || (StrLen(digits) > 1 && SubStr(digits, 1, 1) == "0")
+        return ""
+    return Integer(digits)
+}
 
-    winnerValue := 0
-    winnerCount := 0
-    for value, count in frequencies {
-        if (count > winnerCount
-            || (count == winnerCount && value > winnerValue)) {
-            winnerValue := value
-            winnerCount := count
+SelectLootConsensus(readings) {
+    votes := Map(), winner := 0, best := 0, tied := false
+    for value in readings {
+        if !IsInteger(value) || value < 0
+            continue
+        count := votes.Has(value) ? votes[value] + 1 : 1
+        votes[value] := count
+        if count > best {
+            winner := value, best := count, tied := false
+        } else if count == best {
+            tied := true
         }
     }
-    tiedModes := 0
-    for value, count in frequencies {
-        if (count == winnerCount)
-            tiedModes += 1
-    }
-    return {
-        valid: true,
-        value: winnerValue,
-        reason: tiedModes > 1 ? "rounded_tie_highest" : "rounded_mode",
-        agreement: winnerCount,
-        readingCount: validReadings.Length
-    }
+    ; Preserve the exact amount for the threshold comparison.
+    valid := best >= 2 && !tied
+    return {valid: valid, value: valid ? winner : 0,
+        reason: valid ? "agreement" : (best ? "no_consensus" : "no_integer"),
+        agreement: best, readingCount: readings.Length}
 }
 
 EvaluateLootAttackDecision(goldResult, elixirResult, minGold, minElixir) {

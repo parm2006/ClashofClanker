@@ -1,7 +1,7 @@
 #Requires AutoHotkey v2.0
 ;@Ahk2Exe-SetName Clash of Clanker
 ;@Ahk2Exe-SetDescription Clash of Clanker — Background ADB Clash of Clans Bot
-;@Ahk2Exe-SetVersion 3.0.3.0
+;@Ahk2Exe-SetVersion 3.0.4.0
 ;@Ahk2Exe-SetCompanyName parm2006
 ;@Ahk2Exe-SetCopyright Copyright (C) parm2006 (GNU GPL v3)
 ;@Ahk2Exe-SetOrigFilename ClashOfClanker.exe
@@ -10,30 +10,36 @@ Persistent(true)
 ; Active production ADB bot.
 #include "src/OCR.ahk"
 #include "src/reload_ocr_logic.ahk"
-#include "src/loot_ocr_logic.ahk"
+#include "src/loot_reader.ahk"
 #include "src/resource_threshold_logic.ahk"
 #include "src/builder_info_ocr_logic.ahk"
 #include "src/builder_base_loop_logic.ahk"
+#include "src/builder_stars.ahk"
 ; Every gameplay input must enter through the client-coordinate interaction
 ; contract in this support file. Callers must never pretranslate coordinates.
-; Main Village spells use a 75-pixel-per-axis inward ADB shift from this support file.
+; Main Village spells shift inward 75 ADB pixels vertically and 2.5 times as far horizontally.
 #include "src/ADBcocbotrefactor_support.ahk"
+#include "src/google_play_window.ahk"
 #include "src/clash_app_recovery.ahk"
 #include "src/habumi_watchdog.ahk"
 #include "src/bot_runtime.ahk"
+#include "src/session_reload.ahk"
+#include "src/main_battle.ahk"
 #include "src/upgrade_settings.ahk"
 #include "src/settings_autosave.ahk"
 #include "src/upgrade_rows.ahk"
+#include "src/wall_upgrades.ahk"
 #include "src/themed_gui.ahk"
 #include "src/updater_ui.ahk"
 AcquireADBControllerLock()
+SetWorkingDir(A_ScriptDir)
 ; Set coordinate modes relative to the active window's client area and match substring titles
 CoordMode "Mouse", "Client"
 SetTitleMatchMode 2
 ; ==============================================================================
 ; CONFIGURATION VARIABLES (GLOBAL DEFAULTS)
 ; ==============================================================================
-global BOT_VERSION := "3.0.3"
+global BOT_VERSION := "3.0.4"
 global TargetWindowTitle := "Clash of Clans"
 global ButtonDelta := 5
 global DeployDelta := 15
@@ -93,7 +99,6 @@ global BBStar2X := 960
 global BBStar2Y := 540
 global BBStar3X := 960
 global BBStar3Y := 540
-global BBStarColor := 0x000000
 global WarLogoX := 1245
 global WarLogoY := 125
 global MVLogoX := 1245
@@ -255,6 +260,43 @@ LoadConfig()
 ; Initialize GUI
 CreateGUI()
 LogMessage("Bot initialized. Ready.")
+if A_Args.Length && A_Args[1] == "--wall-test"
+    SetTimer(RunWallTest, -100)
+
+RunWallTest() {
+    global IsRunning, IsBBRunning, IsStarting, EnableWallUpgrade, NoUpgrades
+    global StartBtn, PauseBtn, StatusText
+    if IsRunning || IsBBRunning || IsStarting || BotRunGuard.Active
+        return
+    guard := BotRunGuard()
+    preview := !(A_Args.Length == 2 && A_Args[2] == "--confirm")
+    IsRunning := true
+    StartBtn.Enabled := false
+    PauseBtn.Enabled := true
+    StatusText.Value := "Status: Wall test"
+    try {
+        if NoUpgrades || !EnableWallUpgrade
+            throw Error("Enable wall upgrades and turn off No upgrades first.")
+        live := LiveADBFlowPrimitives()
+        live.VerifyEmulator()
+        live.VerifyCalibration()
+        live.Do("verify_main_calibration")
+        frame := live.CaptureFreshFrame("walls")
+        if IsBuildingDrawerOpen(FramePixels(frame.path)) || DetectVillageFromADBFrame(frame.path) != "main"
+            throw Error("Open Main Village with all menus closed before running the wall test.")
+        LogMessage("Wall test: reading calibrated resource thresholds. " (preview ? "Preview only." : "Live confirmation enabled."))
+        wallState := live.ReadWallState(frame)
+        if !UpgradeWalls(wallState, preview)
+            LogMessage("Wall test stopped or skipped. See the preceding result.")
+    } catch as err {
+        LogMessage("Wall test stopped: " err.Message)
+    } finally {
+        IsRunning := false
+        StartBtn.Enabled := true
+        PauseBtn.Enabled := false
+        StatusText.Value := "Status: Wall test ended"
+    }
+}
 
 ResolveADBSerial(provider, customSerial) {
     global GPGDE_PROVIDER, BLUESTACKS_PROVIDER, HABUMI_PROVIDER, GPGDE_SERIAL, HABUMI_SERIAL
@@ -278,7 +320,9 @@ ValidateBlueStacksSerial(serial) {
 }
 
 FindTargetWindow(preferredTitle := "") {
-    global TargetWindowTitle, ADBProvider, HABUMI_PROVIDER
+    global TargetWindowTitle, ADBProvider, HABUMI_PROVIDER, GPGDE_PROVIDER
+    if ADBProvider == GPGDE_PROVIDER
+        return GooglePlayWindow.Find()
     target := preferredTitle != "" ? preferredTitle : TargetWindowTitle
     if (target != "" && (hwnd := WinExist(target)))
         return hwnd
@@ -434,7 +478,7 @@ ValidateADBViewportRuntime() {
         currentSerial
     ) {
         InvalidateADBClientMapping()
-        return {Ok: false, Message: "The emulator identity or client size changed. Run Main Calibration."}
+        return {Ok: false, Message: "The ADB provider or serial differs from calibration. Switch back or run Main Calibration."}
     }
     try {
         display := GetADBDisplaySize()
@@ -525,7 +569,7 @@ RunADB(arguments, captureOutput := false) {
     adbPath := ResolveADBPath()
     try {
         if !captureOutput {
-            command := A_ComSpec ' /D /S /C ""' adbPath '" ' arguments ' > nul 2>&1"'
+            command := '"' adbPath '" ' arguments
             exitCode := RunADBProcess(command, InStr(arguments, " am instrument ") ? 40 : RegExMatch(arguments, "^install\b") ? 120 : 24)
             return {Ok: exitCode == 0, ExitCode: exitCode, Output: ""}
         }
@@ -878,70 +922,10 @@ IsGoblinFaceInADBFrame(framePath, centerX, centerY) {
     return greenCount >= 4
 }
 
-IsAttackButtonInADBFrame(framePath, x, y) {
-    color := GetADBFramePixelColor(framePath, x, y)
-    r := (color >> 16) & 0xFF
-    g := (color >> 8) & 0xFF
-    b := color & 0xFF
-    return IsAttackBtnColor(r, g, b)
-}
-
-IsWarLogoInADBFrame(framePath) {
-    global WarLogoX, WarLogoY, MVLogoX, MVLogoY, DarkElixirBarThreshX, DarkElixirBarThreshY
-    targetX := WarLogoX > 0 ? WarLogoX : MVLogoX
-    targetY := WarLogoY > 0 ? WarLogoY : MVLogoY
-    offsets := [
-        {x: 0, y: 0},
-        {x: -15, y: -15},
-        {x: 15, y: -15},
-        {x: -15, y: 15},
-        {x: 15, y: 15}
-    ]
-    for pt in offsets {
-        color := GetADBFramePixelColor(
-            framePath,
-            targetX + pt.x,
-            targetY + pt.y
-        )
-        r := (color >> 16) & 0xFF
-        g := (color >> 8) & 0xFF
-        b := color & 0xFF
-        if IsWarLogoColor(r, g, b)
-            return true
-    }
-    ; Secondary check: if Dark Elixir bar threshold point is dark (not grass), it's Main Base
-    if (DarkElixirBarThreshX > 0 && DarkElixirBarThreshY > 0) {
-        color := GetADBFramePixelColor(framePath, DarkElixirBarThreshX, DarkElixirBarThreshY)
-        r := (color >> 16) & 0xFF
-        g := (color >> 8) & 0xFF
-        b := color & 0xFF
-        if (r < 100 && g < 80 && b < 100)
-            return true
-    }
-    return false
-}
-
 DetectVillageFromADBFrame(framePath) {
-    global AttackBtnX, AttackBtnY, BBAttackBtnX, BBAttackBtnY
-    mainAttack := IsAttackButtonInADBFrame(framePath, AttackBtnX - 45, AttackBtnY)
-        || IsAttackButtonInADBFrame(framePath, AttackBtnX + 45, AttackBtnY)
-        || IsAttackButtonInADBFrame(framePath, AttackBtnX, AttackBtnY)
-    warLogo := IsWarLogoInADBFrame(framePath)
-    if (mainAttack && warLogo)
-        return "main"
-
-    builderAttack := IsAttackButtonInADBFrame(
-        framePath,
-        BBAttackBtnX - 45,
-        BBAttackBtnY
-    ) || IsAttackButtonInADBFrame(
-        framePath,
-        BBAttackBtnX + 45,
-        BBAttackBtnY
-    )
-    if (builderAttack && !warLogo)
-        return "builder"
-    return "battle"
+    if !FileExist(framePath)
+        return "battle"
+    return BattleScreen(framePath).Village()
 }
 
 AreCloudsPresentInADBFrame(framePath) {
@@ -1028,6 +1012,19 @@ IsClashForeground(serial) {
 
 RunADBInteractionCommand(arguments) {
     global ADBConnectionSerial, ADBHelperSerial, ADBDisplaySerial
+    ; Avoid starting the Android input CLI VM for every tap on devices
+    ; that expose the same commands through the input system service.
+    static fastSerial := "", useCmd := false
+    if InStr(arguments, " shell input ") {
+        serial := GetSelectedADBSerial()
+        if fastSerial != serial {
+            probe := RunADB('-s ' QuoteADBArgument(serial) ' shell cmd input help', true)
+            useCmd := InStr(probe.Output, "tap") && InStr(probe.Output, "keyevent")
+            fastSerial := serial
+        }
+        if useCmd
+            arguments := StrReplace(arguments, " shell input ", " shell cmd input ")
+    }
     captureOutput := InStr(arguments, " am instrument ") > 0
     result := RunADB(arguments, captureOutput)
     if !result.Ok {
@@ -1212,7 +1209,7 @@ LoadConfig() {
     global AttackBtnX, AttackBtnY, FindMatchBtnX, FindMatchBtnY, AttackStartBtnX, AttackStartBtnY
     global ReturnHomeClickX, ReturnHomeClickY, ReturnHomeColor, ReturnHomeTolerance
     global BBAttackBtnX, BBAttackBtnY, BBFindMatchBtnX, BBFindMatchBtnY
-    global BBStar1X, BBStar1Y, BBStar2X, BBStar2Y, BBStar3X, BBStar3Y, BBStarColor
+    global BBStar1X, BBStar1Y, BBStar2X, BBStar2Y, BBStar3X, BBStar3Y
     global WarLogoX, WarLogoY, WarLogoColor
     global BuilderFaceX, BuilderFaceY, BuilderMenuBottomX, BuilderMenuBottomY, LabFaceX, LabFaceY, UpgradeConfirmX, UpgradeConfirmY
     global DarkElixirBarThreshX, DarkElixirBarThreshY, GoldBarThreshX, GoldBarThreshY, ElixirBarThreshX, ElixirBarThreshY
@@ -1312,7 +1309,6 @@ LoadConfig() {
     BBStar2Y := SafeInteger(IniRead("config.ini", "Coordinates", "BBStar2Y", ""), 540)
     BBStar3X := SafeInteger(IniRead("config.ini", "Coordinates", "BBStar3X", ""), 960)
     BBStar3Y := SafeInteger(IniRead("config.ini", "Coordinates", "BBStar3Y", ""), 540)
-    BBStarColor := SafeInteger(IniRead("config.ini", "Coordinates", "BBStarColor", ""), 0x000000)
     MVLogoX := SafeInteger(IniRead("config.ini", "Coordinates", "MVLogoX", ""), 100)
     MVLogoY := SafeInteger(IniRead("config.ini", "Coordinates", "MVLogoY", ""), 700)
     WarLogoX := MVLogoX
@@ -1442,7 +1438,7 @@ SaveConfig() {
     global AttackBtnX, AttackBtnY, FindMatchBtnX, FindMatchBtnY, AttackStartBtnX, AttackStartBtnY
     global ReturnHomeClickX, ReturnHomeClickY, ReturnHomeColor, ReturnHomeTolerance
     global BBAttackBtnX, BBAttackBtnY, BBFindMatchBtnX, BBFindMatchBtnY
-    global BBStar1X, BBStar1Y, BBStar2X, BBStar2Y, BBStar3X, BBStar3Y, BBStarColor
+    global BBStar1X, BBStar1Y, BBStar2X, BBStar2Y, BBStar3X, BBStar3Y
     global BuilderFaceX, BuilderFaceY, BuilderMenuBottomX, BuilderMenuBottomY, LabFaceX, LabFaceY, UpgradeConfirmX, UpgradeConfirmY
     global DarkElixirBarThreshX, DarkElixirBarThreshY, GoldBarThreshX, GoldBarThreshY, ElixirBarThreshX, ElixirBarThreshY
     global GoldAreaX, GoldAreaY, GoldAreaW, GoldAreaH
@@ -1512,7 +1508,6 @@ SaveConfig() {
     IniWrite(BBStar2Y, "config.ini", "Coordinates", "BBStar2Y")
     IniWrite(BBStar3X, "config.ini", "Coordinates", "BBStar3X")
     IniWrite(BBStar3Y, "config.ini", "Coordinates", "BBStar3Y")
-    IniWrite(Format("0x{:06X}", BBStarColor), "config.ini", "Coordinates", "BBStarColor")
     IniWrite(WarLogoX, "config.ini", "Coordinates", "MVLogoX")
     IniWrite(WarLogoY, "config.ini", "Coordinates", "MVLogoY")
     IniWrite(Format("0x{:06X}", WarLogoColor), "config.ini", "Coordinates", "MVLogoColor")
@@ -1823,11 +1818,11 @@ CheckBotAPI() {
                     LogMessage("API detect_village result: " v)
                     result := v
                 } else if (cmd = "TAP_ATTACK") {
-                    RunADBTapAt(AttackBtnX, AttackBtnY, 200)
+                    RunADBTapAt(AttackBtnX, AttackBtnY, 80)
                 } else if (cmd = "TAP_FIND_MATCH") {
-                    RunADBTapAt(FindMatchBtnX, FindMatchBtnY, 800)
+                    RunADBTapAt(FindMatchBtnX, FindMatchBtnY, 400)
                 } else if (cmd = "TAP_ATTACK_START") {
-                    RunADBTapAt(AttackStartBtnX, AttackStartBtnY, 1000)
+                    RunADBTapAt(AttackStartBtnX, AttackStartBtnY, 500)
                 } else if SubStr(cmd, 1, 12) = "SELECT_SLOT " {
                     slotKey := Trim(SubStr(cmd, 13))
                     SelectBattleSlot(slotKey)
@@ -1911,9 +1906,8 @@ ApplyAndSaveSettings() {
     global EditWindow, EditBattleLoad, EditButtonDelta, EditDeployDelta
     global EditMinGold, EditMinElixir, CheckLootSearch, CheckWallUpgrade
     global EditTroop1Count, EditTroop2Count, EditTroop3Count, EditBBClickCount
-    global EditADBProvider, EditBlueStacksSerial, ADBProvider, BlueStacksSerial, HabumiSerial, GPGDE_PROVIDER, HABUMI_PROVIDER
-    global ADBConnectionSerial, ADBHelperSerial
-    global ADBMainCalibrationVersion, ADBBBCalibrationVersion
+    global EditADBProvider, EditBlueStacksSerial
+    ApplyADBTarget(EditADBProvider.Text, EditBlueStacksSerial.Value)
     TargetWindowTitle := EditWindow.Value
     BBClickCount := Integer(EditBBClickCount.Value)
     BattleLoadDelay := Integer(EditBattleLoad.Value)
@@ -1926,22 +1920,6 @@ ApplyAndSaveSettings() {
     Troop1Count := Integer(EditTroop1Count.Value)
     Troop2Count := Integer(EditTroop2Count.Value)
     Troop3Count := Integer(EditTroop3Count.Value)
-    newProvider := EditADBProvider.Text
-    if (newProvider == GPGDE_PROVIDER) {
-        newSerial := GPGDE_SERIAL
-    } else if (newProvider == HABUMI_PROVIDER || newProvider == "Habuki") {
-        newSerial := ValidateBlueStacksSerial(EditBlueStacksSerial.Value)
-        HabumiSerial := newSerial
-    } else {
-        newSerial := ValidateBlueStacksSerial(EditBlueStacksSerial.Value)
-        BlueStacksSerial := newSerial
-    }
-    if (newProvider != ADBProvider || (newProvider == HABUMI_PROVIDER ? newSerial != HabumiSerial : newSerial != BlueStacksSerial)) {
-        ADBConnectionSerial := ""
-        ADBHelperSerial := ""
-        InvalidateADBViewport()
-    }
-    ADBProvider := newProvider
     SaveConfig()
     LogMessage("Settings applied and saved automatically.")
 }
@@ -1972,24 +1950,11 @@ OnADBProviderChanged(*) {
 }
 
 TestADBConnection(*) {
-    global ADBProvider, BlueStacksSerial, HabumiSerial, EditADBProvider, EditBlueStacksSerial
-    global ADBConnectionSerial, ADBHelperSerial, ADBDisplaySerial, ADBStatusText, GPGDE_PROVIDER, HABUMI_PROVIDER
-    global ADBMainCalibrationVersion, ADBBBCalibrationVersion
+    global EditADBProvider, EditBlueStacksSerial, ADBStatusText
+    global ADBConnectionSerial, ADBHelperSerial, ADBDisplaySerial
     try {
         newProvider := EditADBProvider.Text
-        if (newProvider == GPGDE_PROVIDER) {
-            newSerial := GPGDE_SERIAL
-        } else if (newProvider == HABUMI_PROVIDER || newProvider == "Habuki") {
-            newSerial := ValidateBlueStacksSerial(EditBlueStacksSerial.Value)
-            HabumiSerial := newSerial
-        } else {
-            newSerial := ValidateBlueStacksSerial(EditBlueStacksSerial.Value)
-            BlueStacksSerial := newSerial
-        }
-        if (newProvider != ADBProvider) {
-            InvalidateADBViewport()
-        }
-        ADBProvider := newProvider
+        ApplyADBTarget(newProvider, EditBlueStacksSerial.Value)
         ADBConnectionSerial := ""
         ADBHelperSerial := ""
         ADBDisplaySerial := ""
@@ -2046,6 +2011,10 @@ StartBot() {
 }
 PauseBot() {
     global IsRunning, IsBBRunning, IsStarting, StatusText, StartBtn, PauseBtn
+    BotRunGuard.Cancelled := true
+    InactivityRecovery.Resume := false
+    SetTimer(StartBotLoop, 0)
+    SetTimer(RunBuilderBaseLoop, 0)
     StopHabumiWatchdog()
     SetTimer(UnifiedStart, 0)
     if !(IsRunning || IsBBRunning || IsStarting) {
@@ -2153,13 +2122,13 @@ UpdateBBCalibrationUI() {
         case 2:
             instructions := "Step 2/13: Builder Base Find Match Button`n`nHover mouse over the 'Find a Match!' button and press SPACE."
         case 3:
-            instructions := "Step 3/13: Star 1 Center (Overall Damage Screen)`n`nHover mouse exactly over the center of the first star on the results screen and press SPACE."
+            instructions := "Step 3/13: Star 1 Center (Overall Damage Screen)`n`nDuring battle, hover over the first star under Overall Damage and press SPACE. Empty stars work too."
         case 4:
             instructions := "Step 4/13: Star 2 Center`n`nHover mouse exactly over the center of the second star and press SPACE."
         case 5:
             instructions := "Step 5/13: Star 3 Center`n`nHover mouse exactly over the center of the third star and press SPACE."
         case 6:
-            instructions := "Step 6/13: BB Side 1 (Bottom-Right) Start`n`nHover mouse over starting point of bottom-right deployment line and press SPACE."
+            instructions := "Step 6/13: BB Side 1 (Bottom-Right) Start`n`nZoom all the way out, then hover over the start of the bottom-right deployment line and press SPACE."
         case 7:
             instructions := "Step 7/13: BB Side 1 (Bottom-Right) End`n`nHover mouse over ending point of bottom-right deployment line and press SPACE."
         case 8:
@@ -2194,11 +2163,16 @@ FinishBBCalibration() {
 }
 RunCollectorReset() {
     global CalibStep, IsCalibrating, IsWaitingForReset, CollectorCoords, CalibrationText
-    if !IsCalibrating || CalibStep != 30
+    if !IsCalibrating || CalibStep != 30 || IsWaitingForReset != true
         return
+    ; Space and the automatic timer can race while ADB is zooming.
+    SetTimer(RunCollectorReset, 0)
+    IsWaitingForReset := "resetting"
     try {
         ResetViewport()
     }
+    if !IsCalibrating || CalibStep != 30
+        return
     IsWaitingForReset := false
     instructions := "Step 30/30: Resource Collectors (Home Screen)`n`nHover over a Gold Mine, Elixir Collector, or DE Drill and press SPACE to record.`n`nCurrently added: " CollectorCoords.Length "`n`nPlease don't move the screen.`n`nPress ENTER to finish and save."
     CalibrationText.Value := instructions
@@ -2206,11 +2180,16 @@ RunCollectorReset() {
 }
 RunSidesReset() {
     global CalibStep, IsCalibrating, IsWaitingForReset, CalibrationText
-    if !IsCalibrating || CalibStep != 21
+    if !IsCalibrating || CalibStep != 21 || IsWaitingForReset != true
         return
+    ; Space and the automatic timer can race while ADB is zooming.
+    SetTimer(RunSidesReset, 0)
+    IsWaitingForReset := "resetting"
     try {
         ResetViewport()
     }
+    if !IsCalibrating || CalibStep != 21
+        return
     IsWaitingForReset := false
     instructions := "Step 21/30: Side 1 (Bottom-Right) Start Point`n`nHover mouse over the starting point of the Bottom-Right deployment line and press SPACE.`n`nKeep both endpoints and the entire straight line outside the red no-deploy area, with at least 10 ADB pixels of clearance."
     CalibrationText.Value := instructions
@@ -2233,13 +2212,13 @@ UpdateCalibrationUI() {
         case 6:
             instructions := "Step 6/30: Gold Storage Bar Threshold Point (Home Screen)`n`nHover over your Gold storage bar at the point where you want wall upgrades to trigger (e.g. 85% full) and press SPACE."
         case 7:
-            instructions := "Step 7/30: Builder Count Badge (Home Screen)`n`nHover mouse over the Builder Count badge (bottom right, directly above the Build hammer) and press SPACE."
+            instructions := "Step 7/30: Builder Face (Home Screen)`n`nHover over the builder face above the builder count at the bottom right. Leave the hammer alone. Press SPACE."
         case 8:
             instructions := "Step 8/30: Lab Count Badge (Home Screen)`n`nHover mouse over the Lab Count badge (bottom right, directly above the Build hammer, next to the builder badge) and press SPACE."
         case 9:
-            instructions := "Step 9/30: Wall Action Bar / Upgrade More Button`n`nSelect a wall manually to show its action bar. Hover mouse over 'Upgrade More' (or row selection) and press SPACE."
+            instructions := "Step 9/30: Wall Action Bar / Upgrade More Button`n`nTap the builder face to open the Build menu (Buildings & Heroes). Select a Wall row and leave the menu open. Hover over the center of 'Upgrade More' and press SPACE."
         case 10:
-            instructions := "Step 10/30: Add Wall / Expand Row Button`n`nHover mouse over the Add Wall / expand button and press SPACE."
+            instructions := "Step 10/30: Add Wall / Expand Row Button`n`nClick 'Upgrade More'. Hover over the center of Add Wall (+1) and press SPACE."
         case 11:
             instructions := "Step 11/30: Remove Wall / Rotate Row Button`n`nHover mouse over the Remove Wall / rotate button and press SPACE."
         case 12:
@@ -2263,7 +2242,7 @@ UpdateCalibrationUI() {
         case 21:
             IsWaitingForReset := true
             instructions := "Top-Left Screen Zoom-Out Calibration`n`nPlease Wait."
-            SetTimer RunSidesReset, -3000
+            SetTimer RunSidesReset, -100
         case 22:
             instructions := "Step 22/30: Side 1 (Bottom-Right) End Point`n`nHover mouse over the ending point of the Bottom-Right deployment line and press SPACE.`n`nKeep both endpoints and the entire straight line outside the red no-deploy area, with at least 10 ADB pixels of clearance."
         case 23:
@@ -2312,41 +2291,6 @@ FinishCalibration() {
 ; ==============================================================================
 ; ADVANCED FARMING HELPER FUNCTIONS (OCR & AUTOMATION)
 ; ==============================================================================
-CleanNumber(str) {
-    str := StrReplace(str, " ", "")
-    str := StrReplace(str, ",", "")
-    str := StrReplace(str, ".", "")
-    ; Replace common character substitutions in cartoon font
-    str := StrReplace(str, "i", "1")
-    str := StrReplace(str, "I", "1")
-    str := StrReplace(str, "l", "1")
-    str := StrReplace(str, "|", "1")
-    str := StrReplace(str, "!", "1")
-    str := StrReplace(str, "o", "0")
-    str := StrReplace(str, "O", "0")
-    ; Map s/S to 5 per user request
-    str := StrReplace(str, "s", "5")
-    str := StrReplace(str, "S", "5")
-    str := StrReplace(str, "g", "9")
-    str := StrReplace(str, "G", "9")
-    str := StrReplace(str, "q", "9")
-    ; Additional mappings observed in noisy backgrounds
-    str := StrReplace(str, "b", "6")   ; lower-case b often looks like 6
-    str := StrReplace(str, "B", "8")   ; upper-case B → 8
-    str := StrReplace(str, "z", "2")   ; z → 2
-    str := StrReplace(str, "Z", "2")   ; Z → 2
-    str := StrReplace(str, "a", "4")   ; a → 4 (rare but helpful)
-    str := StrReplace(str, "A", "4")
-    ; Replace bullet (coin logo) with zero
-    str := StrReplace(str, "•", "0")
-    ; Collect only digits
-    res := ""
-    Loop Parse, str {
-        if (A_LoopField >= "0" && A_LoopField <= "9")
-            res .= A_LoopField
-    }
-    return res = "" ? 0 : Integer(res)
-}
 SafeInteger(str, defaultVal) {
     if (str = "" || str = "0")
         return defaultVal
@@ -2356,149 +2300,11 @@ SafeInteger(str, defaultVal) {
         return defaultVal
     }
 }
-GetLootValueMultiScale(relX, relY, relW, relH, label) {
-    if (label == "Gold") {
-        scrX := GoldAreaX
-        scrY := GoldAreaY
-    } else {
-        scrX := ElixirAreaX
-        scrY := ElixirAreaY
-    }
-    scales := [2.0, 2.5, 3.0, 1.5]
-    rawValues := []
-    roundedValues := []
-    imgName := A_Temp "\coc_refactor_ocr_loot_temp.png"
-    SaveRegionToPNG(scrX, scrY, relW, relH, imgName)
-    for scaleVal in scales {
-        try {
-            result := OCR.FromFile(imgName, {scale: scaleVal, grayscale: true, monochrome: 160})
-            cleaned := CleanNumber(result.Text)
-            if (cleaned > 0) {
-                rounded := Round(cleaned / 10000) * 10000
-                rawValues.Push(cleaned)
-                roundedValues.Push(rounded)
-            }
-        } catch as err {
-            ; Ignore errors on individual scales
-        }
-    }
-    try FileDelete(imgName)
-    if (rawValues.Length == 0) {
-        LogMessage(label . " OCR: No valid scans detected.")
-        return 0
-    }
-    ; ---------------------------------------------------
-    ; 1️⃣ Find the most common rounded value (mode)
-    ; ---------------------------------------------------
-    frequencies := Map()
-    maxFreq := 0
-    bestRounded := 0
-    for val in roundedValues {
-        freq := frequencies.Has(val) ? frequencies[val] + 1 : 1
-        frequencies[val] := freq
-        if (freq > maxFreq) {
-            maxFreq := freq
-            bestRounded := val
-        }
-    }
-    ; ---------------------------------------------------
-    ; 2️⃣ If every rounded value is unique, fall back to the highest raw reading
-    ; ---------------------------------------------------
-    if (maxFreq == 1) {
-        bestRaw := 0
-        for val in rawValues {
-            if (val > bestRaw)
-                bestRaw := val
-        }
-        LogMessage(label . " OCR Result: " . bestRaw . " (unstable)")
-        return bestRaw
-    }
-    ; ---------------------------------------------------
-    ; 3️⃣ Gather all raw values that correspond to the winning rounded mode
-    ; ---------------------------------------------------
-    candidates := []
-    for i, val in roundedValues {
-        if (val == bestRounded) {
-            candidates.Push(rawValues[i])
-        }
-    }
-    ; ---------------------------------------------------
-    ; 4️⃣ Choose the highest raw among the candidates – this guards against under-reads
-    ; ---------------------------------------------------
-    bestRaw := 0
-    for cand in candidates {
-        if (cand > bestRaw)
-            bestRaw := cand
-    }
-    LogMessage(label . " OCR Result: " . bestRaw)
-    return bestRaw
-}
-GetLootValues(&gold, &elixir) {
-    global GoldAreaX, GoldAreaY, GoldAreaW, GoldAreaH
-    global ElixirAreaX, ElixirAreaY, ElixirAreaW, ElixirAreaH
-    gold := GetLootValueMultiScale(GoldAreaX, GoldAreaY, GoldAreaW, GoldAreaH, "Gold")
-    elixir := GetLootValueMultiScale(ElixirAreaX, ElixirAreaY, ElixirAreaW, ElixirAreaH, "Elixir")
-}
-GetTroopCountsBattle() {
+ConfiguredTroopCounts() {
     global Troop1Count, Troop2Count, Troop3Count
-    try {
-        viewport := GetADBClientViewportRect()
-    } catch as err {
-        LogMessage("OCR Battle Troop Scan: " err.Message)
-        return [Troop1Count, Troop2Count, Troop3Count]
-    }
-    ; Region for the troop selection bar (bottom 30% of the game client area, starts higher to capture top-right counts)
-    scrX := viewport.x
-    scrY := viewport.y + Integer(viewport.height * 0.70)
-    scrW := viewport.width
-    scrH := Integer(viewport.height * 0.25)
-    counts := [0, 0, 0]
-    imgName := A_Temp "\coc_refactor_troop_counts.png"
-    try {
-        adbCrop := SaveRegionToPNG(scrX, scrY, scrW, scrH, imgName)
-        result := OCR.FromFile(imgName, {scale: 2})
-        for word in result.Words {
-            text := word.Text
-            if RegExMatch(text, "i)^[x\*]?(\d+)$", &match) {
-                val := Integer(match[1])
-                if (val > 0) {
-                    ; Relative X midpoint and relative Y within scanned region
-                    relX := (word.x + word.w/2) / adbCrop.width
-                    relY := word.y
-                    ; Check if this is the troop count (has x/X/* prefix OR is in the top half of the scanned bar)
-                    isCount := RegExMatch(text, "i)^[x\*]") || (relY < adbCrop.height * 0.5)
-                    if isCount {
-                        ; Column mapping
-                        if (relX >= 0.04 && relX < 0.11) {
-                            counts[1] := val
-                        } else if (relX >= 0.11 && relX < 0.183) {
-                            counts[2] := val
-                        } else if (relX >= 0.183 && relX < 0.256) {
-                            counts[3] := val
-                        }
-                    }
-                }
-            }
-        }
-    }
-    catch as AnyError {
-        LogMessage("OCR Battle Troop Scan error: " AnyError.Message)
-    }
-    try FileDelete(imgName)
-    ; Apply fallback if count is 0
-    activeCounts := [Troop1Count, Troop2Count, Troop3Count]
-    summaryList := []
-    for idx, val in counts {
-        if (val > 0) {
-            activeCounts[idx] := val
-            summaryList.Push(Format("Slot {}: {} (OCR)", idx, val))
-        } else {
-            summaryList.Push(Format("Slot {}: {} (Fallback)", idx, activeCounts[idx]))
-        }
-    }
-    LogMessage(Format("Troop counts for battle: {}, {}, {}", summaryList[1], summaryList[2], summaryList[3]))
-    return activeCounts
+    return [Troop1Count, Troop2Count, Troop3Count]
 }
+
 GetStoragePixelColor(x, y, framePath := "") {
     try {
         if (framePath = "")
@@ -2600,39 +2406,10 @@ IsGoblinFace(centerX, centerY) {
 }
 
 GetBuilderCount(&free, &total) {
-    free := 0
-    total := 0
-    if (BuilderFaceX <= 0 || BuilderFaceY <= 0)
-        return false
-    viewport := GetADBClientViewportRect()
-    h := viewport.height
-    GetBuilderCropRegion(h, &scrW, &scrH, &offX, &offY)
-    scrX := BuilderFaceX - offX
-    scrY := BuilderFaceY - offY
-    centerX := BuilderFaceX
-    centerY := BuilderFaceY
-
-    imgName := A_Temp "\coc_refactor_builder_area.png"
-    SaveRegionToPNG(scrX, scrY, scrW, scrH, imgName)
-    adbDisplay := GetADBDisplaySize()
-    clean_out := Trim(RunWaitPythonScript('builders "' imgName '" ' adbDisplay.height))
-    try FileDelete(imgName)
-
-    if RegExMatch(clean_out, "SUCCESS: (\d)/(\d)", &match) {
-        free := Integer(match[1])
-        total := Integer(match[2])
-        faceOffsetY := Round(24 * h / 800)
-        isGoblin := (free > 0 && IsGoblinFace(centerX, centerY - faceOffsetY)) || (total == 7 && free == 1)
-        if isGoblin {
-            LogMessage(Format("Goblin Builder detected at ({}, {})! Free={}. Ignoring Goblin Builder to prevent spending gems.", centerX, centerY, free))
-            free := 0
-        } else {
-            LogMessage(Format("Builder OCR parsed: {}/{}", free, total))
-        }
-        return true
-    }
-    LogMessage("Builder OCR failed. Output: " clean_out)
-    return false
+    badge := ReadBuilderAvailabilityFromADBFrame(CaptureADBFrame(true))
+    free := badge.goblin ? 0 : badge.free
+    total := badge.total
+    return badge.valid
 }
 
 CanUpgradeBuilding() {
@@ -2652,102 +2429,6 @@ CanUpgradeWall() {
 
     return free >= 1
 }
-FindCenterGreenButton(&outX, &outY) {
-    try {
-        viewport := GetADBClientViewportRect()
-    } catch {
-        return false
-    }
-    framePath := CaptureADBFrame(true)
-    if !FileExist(framePath)
-        return false
-    searchX := viewport.x + (viewport.width * 0.3)
-    searchY := viewport.y + (viewport.height * 0.4)
-    searchW := viewport.width * 0.4
-    searchH := viewport.height * 0.4
-    ; Scan a grid in the center area for the signature green color
-    loop 20 {
-        clientY := searchY + (A_Index * (searchH / 20))
-        loop 20 {
-            clientX := searchX + (A_Index * (searchW / 20))
-            try {
-                c := GetADBFramePixelColor(framePath, clientX, clientY)
-            } catch {
-                continue
-            }
-            actualHex := Integer(c)
-            r := (actualHex >> 16) & 0xFF
-            g := (actualHex >> 8) & 0xFF
-            b := actualHex & 0xFF
-            if (g > r + 30) && (g > b + 30) && (g > 100) {
-                outX := clientX
-                outY := clientY
-                return true
-            }
-        }
-    }
-    return false
-}
-ProcessWallUpgrade(upgradeX, upgradeY, resourceType) {
-    global DarkElixirBarThreshX, DarkElixirBarThreshY, GoldBarThreshX, GoldBarThreshY, ElixirBarThreshX, ElixirBarThreshY
-    wallCount := 4
-    ; First, add 3 walls to reach the maximum 4
-    Loop 3 {
-        ADBClickPoint(AddWall1X, AddWall1Y)
-        if !SafeSleep(200)
-            return false
-    }
-    Loop 4 {
-        LogMessage(Format("Farming: Attempting to upgrade {} wall(s)...", wallCount))
-        ADBClickPoint(upgradeX, upgradeY)
-        if !SafeSleep(1500) ; Wait for confirmation popup
-            return false
-        ; 1. First, click the GREEN "Okay" confirmation button in the center
-        if FindCenterGreenButton(&gx, &gy) {
-            LogMessage("Farming: Clicking green Okay confirmation button...")
-            ClientClickPoint(gx + 15, gy + 15) ; OCR result is a dynamic client point.
-            if !SafeSleep(1500) ; Wait to see if it succeeds or pops up the Gem screen
-                return false
-            ; 2. Check if a SECOND green button is present (this means it was too expensive and the Gem popup appeared)
-            if FindCenterGreenButton(&gx2, &gy2) {
-                ; Verify the resource threshold is still met before trying to remove a wall and retrying
-                stillHasResources := false
-                if (resourceType == "gold") {
-                    stillHasResources := IsGoldBarFilled(GoldBarThreshX, GoldBarThreshY)
-                } else if (resourceType == "elixir") {
-                    stillHasResources := IsElixirBarFilled(ElixirBarThreshX, ElixirBarThreshY)
-                }
-                if !stillHasResources {
-                    LogMessage(Format("Farming: {} threshold no longer met after upgrade attempt (resources spent). Stopping.", resourceType))
-                    ADBClickPoint(ReturnHomeClickX, ReturnHomeClickY) ; Dismiss Gem popup
-                    SafeSleep(500)
-                    break
-                }
-                LogMessage("Farming: Upgrade too expensive (Gem popup detected). Removing one wall...")
-                ADBClickPoint(ReturnHomeClickX, ReturnHomeClickY) ; Dismiss Gem popup
-                if !SafeSleep(800)
-                    return false
-                ADBClickPoint(RemoveWallX, RemoveWallY) ; Remove one wall
-                if !SafeSleep(500)
-                    return false
-                wallCount--
-                if (wallCount < 1) {
-                    LogMessage("Farming: Cannot afford even 1 wall.")
-                    break
-                }
-            } else {
-                LogMessage("Farming: Upgrade successful!")
-                break
-            }
-        } else {
-            LogMessage("Farming: No confirmation popup found? Assuming success.")
-            break
-        }
-    }
-    ADBClickPoint(ReturnHomeClickX, ReturnHomeClickY)
-    SafeSleep(500)
-    return true
-}
 CollectResources() {
     if (CollectorCoords.Length == 0)
         return
@@ -2764,82 +2445,6 @@ CollectResources() {
             break
         ADBClickPoint(coord.x, coord.y)
         SafeSleep(250)
-    }
-}
-FindAnyWallInDropdown() {
-    global EnableWallUpgrade
-    if !EnableWallUpgrade
-        return false
-    ; Read the updated right-side builder drawer and select only a wall row.
-    return IsObject(FindUpgradeRow("wall", true))
-}
-UpgradeWalls(wallState := "") {
-    global EnableWallUpgrade, IsRunning, TargetWindowTitle
-    global BuilderFaceX, BuilderFaceY, LabFaceX, LabFaceY, UpgradeConfirmX, UpgradeConfirmY, ReturnHomeClickX, ReturnHomeClickY
-    CoordMode "Mouse", "Client"
-    global UpgradeMoreBtnX, UpgradeMoreBtnY
-    global GoldUpgradeX, GoldUpgradeY, ElixirUpgradeX, ElixirUpgradeY
-    global DarkElixirBarThreshX, DarkElixirBarThreshY, GoldBarThreshX, GoldBarThreshY, ElixirBarThreshX, ElixirBarThreshY
-    if !EnableWallUpgrade
-        return
-    ; 1. Use the section's fresh frame decision when one was supplied.
-    if IsObject(wallState) {
-        runGoldUpgrade := wallState.gold
-        runElixirUpgrade := wallState.elixir
-    } else {
-        thresholdFrame := CaptureADBFrame(true)
-        if !FileExist(thresholdFrame)
-            return
-        runGoldUpgrade := IsGoldBarFilled(GoldBarThreshX, GoldBarThreshY, thresholdFrame)
-        runElixirUpgrade := IsElixirBarFilled(ElixirBarThreshX, ElixirBarThreshY, thresholdFrame)
-    }
-    if !runGoldUpgrade && !runElixirUpgrade {
-        LogMessage("Farming: Storage bars have not reached calibrated threshold points. Skipping wall upgrades.")
-        return
-    }
-    LogMessage("Farming: Checking builder status for wall upgrades...")
-    canUpgrade := IsObject(wallState) ? wallState.canUpgrade : CanUpgradeWall()
-    if !canUpgrade {
-        LogMessage("Farming: All builders are busy. Skipping wall upgrade.")
-        return
-    }
-    ; --- 2. Elixir Wall Upgrade (Prioritized) ---
-    if runElixirUpgrade {
-        LogMessage("Farming: Elixir threshold met! Selecting a wall for Elixir upgrade...")
-        ADBClickPoint(BuilderFaceX, BuilderFaceY)
-        if !SafeSleep(800)
-            return
-        if FindAnyWallInDropdown() {
-            if !SafeSleep(5000)
-                return
-            ADBClickPoint(UpgradeMoreBtnX, UpgradeMoreBtnY)
-            if !SafeSleep(800)
-                return
-            ProcessWallUpgrade(ElixirUpgradeX, ElixirUpgradeY, "elixir")
-        } else {
-            LogMessage("Farming: No Wall upgrades found in builder suggestions.")
-            ADBClickPoint(ReturnHomeClickX, ReturnHomeClickY)
-            SafeSleep(500)
-        }
-    }
-    ; --- 3. Gold Wall Upgrade ---
-    if runGoldUpgrade {
-        LogMessage("Farming: Gold bar threshold met! Selecting a wall for Gold upgrade...")
-        ADBClickPoint(BuilderFaceX, BuilderFaceY)
-        if !SafeSleep(800)
-            return
-        if FindAnyWallInDropdown() {
-            if !SafeSleep(5000)
-                return
-            ADBClickPoint(UpgradeMoreBtnX, UpgradeMoreBtnY)
-            if !SafeSleep(800)
-                return
-            ProcessWallUpgrade(GoldUpgradeX, GoldUpgradeY, "gold")
-        } else {
-            LogMessage("Farming: No Wall upgrades found in builder suggestions.")
-            ADBClickPoint(ReturnHomeClickX, ReturnHomeClickY)
-            SafeSleep(500)
-        }
     }
 }
 IsReturnHomePresent() {
@@ -2877,13 +2482,16 @@ IsReturnHomePresentADB() {
 ; MAIN AUTOMATION LOOP
 ; ==============================================================================
 CheckGameTimeout(force := false) {
-    global IsRunning
-    if !force && !IsRunning
+    global IsRunning, IsStarting, IsBBRunning, ADBFramePath
+    if !(IsRunning || IsBBRunning || IsStarting)
         return false
     try {
+        if ADBFramePath != "" && FileExist(ADBFramePath)
+            FileDelete(ADBFramePath)
         framePath := CaptureADBFrame(true)
         frame := {
             section: "reload",
+            inactivity: force,
             path: framePath,
             capturedAt: A_TickCount
         }
@@ -2896,8 +2504,15 @@ CheckGameTimeout(force := false) {
             "Timeout check: fresh OCR found '" reloadAction.name
                 "'; tapping its current center."
         )
+        BotRunGuard.Check()
         TapLiveReloadAction(reloadAction)
-        Sleep 10000
+        LogMessage("Reload tapped. Waiting 10 seconds before restarting.")
+        deadline := A_TickCount + 10000
+        while A_TickCount < deadline {
+            if BotRunGuard.Cancelled || !(IsRunning || IsBBRunning || IsStarting)
+                return false
+            Sleep 50
+        }
         return true
     } catch as err {
         LogMessage("Unified reload recovery failed: " err.Message)
@@ -3069,18 +2684,24 @@ SaveADBFrameRegionToPNG(framePath, x, y, w, h, filepath) {
 ReadBuilderAvailabilityFromADBFrame(framePath) {
     global BuilderFaceX, BuilderFaceY
     viewport := GetADBClientViewportRect()
+    anchor := ClientToADBPoint(BuilderFaceX, BuilderFaceY)
+    badgeY := BuilderBadgeCenterY(FramePixels(framePath), anchor.x, anchor.y)
+    centerY := TranslateADBPointToClient(anchor.x, badgeY).y
+    if Abs(centerY - BuilderFaceY) > 3
+        LogMessage("Builder badge: adjusted count center from y=" BuilderFaceY " to y=" centerY ".")
     GetBuilderCropRegion(viewport.height, &cropW, &cropH, &offsetX, &offsetY)
     imagePath := A_Temp "\coc_refactor_flow_builder.png"
     SaveADBFrameRegionToPNG(
         framePath,
         BuilderFaceX - offsetX,
-        BuilderFaceY - offsetY,
+        centerY - offsetY,
         cropW,
         cropH,
         imagePath
     )
     adbDisplay := GetADBDisplaySize()
     output := Trim(RunWaitPythonScript('builders "' imagePath '" ' adbDisplay.height))
+    zeroBadge := RegExMatch(output, "SUCCESS: 6/6") && BuilderBadgeHasZero(FramePixels(imagePath))
     LogMessage("Builder badge OCR: " StrReplace(StrReplace(output, "`r", ""), "`n", " | "))
     try FileDelete(imagePath)
     if !RegExMatch(output, "SUCCESS: (\d)/(\d)", &match)
@@ -3089,8 +2710,12 @@ ReadBuilderAvailabilityFromADBFrame(framePath) {
     total := Integer(match[2])
     if (total <= 0 || free > total)
         return {valid: false, free: 0, total: 0, goblin: false, error: "Invalid vision availability result: " output}
+    if zeroBadge {
+        LogMessage("Builder badge: corrected 6/6 to 0/6 after checking the first digit. No builders free.")
+        free := 0
+    }
     faceOffsetY := Round(24 * viewport.height / 800)
-    isGoblin := (free > 0 && IsGoblinFaceInADBFrame(framePath, BuilderFaceX, BuilderFaceY - faceOffsetY))
+    isGoblin := (free > 0 && IsGoblinFaceInADBFrame(framePath, BuilderFaceX, centerY - faceOffsetY))
         || (total == 7 && free == 1)
     return {
         valid: true,
@@ -3187,106 +2812,27 @@ FindBuilderInfoFromADBFrame(framePath) {
     }
 }
 
-ReadLootValueFromADBFrame(framePath, x, y, width, height, label) {
-    imagePath := A_Temp "\coc_refactor_flow_loot_" label ".png"
-    adbRect := SaveADBFrameRegionToPNG(
-        framePath,
-        x,
-        y,
-        width,
-        height,
-        imagePath
-    )
-    LogMessage(
-        Format(
-            "Loot OCR {} crop: client ({}, {}, {}, {}) "
-                "-> ADB ({}, {}, {}, {}).",
-            label,
-            x,
-            y,
-            width,
-            height,
-            adbRect.x,
-            adbRect.y,
-            adbRect.width,
-            adbRect.height
-        )
-    )
-    readings := []
-    ; The expanded crop preserves enough context for the reliable 1.5x pass.
-    ; Larger scales merge the outlined Elixir digits and can invent extra digits.
-    for scaleValue in [1.5] {
-        try {
-            result := OCR.FromFile(imagePath, {scale: scaleValue, grayscale: true, monochrome: 160})
-            cleaned := CleanNumber(result.Text)
-            rawText := StrReplace(
-                StrReplace(result.Text, "`r", "\r"),
-                "`n",
-                "\n"
-            )
-            LogMessage(
-                Format(
-                    "Loot OCR {} scale {:.1f}x: raw='{}', cleaned={}.",
-                    label,
-                    scaleValue,
-                    rawText,
-                    cleaned
-                )
-            )
-            if (cleaned > 0)
-                readings.Push(cleaned)
-        } catch as err {
-            LogMessage(
-                Format(
-                    "Loot OCR {} scale {:.1f}x error: {}",
-                    label,
-                    scaleValue,
-                    err.Message
-                )
-            )
-        }
-    }
-    try FileDelete(imagePath)
-    result := SelectLootConsensus(readings)
-    LogMessage(
-        Format(
-            "Loot OCR {} mode: valid={}, value={}, reason={}, "
-                "agreement={}/{}.",
-            label,
-            result.valid ? "YES" : "NO",
-            result.value,
-            result.reason,
-            result.agreement,
-            result.readingCount
-        )
-    )
+ReadLootValueFromADBFrame(frame, icon, pitch, label) {
+    result := frame.ReadAmount(icon, pitch)
+    LogMessage("Loot OCR " label " (cutoff:raw)" result.detail " -> "
+        (result.valid ? result.value : result.reason) " (" result.agreement " agreeing).")
     return result
 }
 
 ReadLootFromADBFrame(framePath) {
     global GoldIconX, GoldIconY, ElixirIconX, ElixirIconY
-    global LootCropOffsetX, LootCropOffsetY, LootCropW, LootCropH
-    goldX := GoldIconX + LootCropOffsetX
-    goldY := GoldIconY + LootCropOffsetY
-    elixirX := ElixirIconX + LootCropOffsetX
-    elixirY := ElixirIconY + LootCropOffsetY
+    viewportState := ValidateADBViewportRuntime()
+    if !viewportState.Ok
+        throw Error(viewportState.Message)
+    gold := TranslateClientPointToADB(GoldIconX, GoldIconY)
+    elixir := TranslateClientPointToADB(ElixirIconX, ElixirIconY)
+    frame := LootFrame(framePath)
+    pitch := elixir.y - gold.y
+    if pitch < 8 || pitch > frame.h * .1
+        throw Error("Check the Gold and Elixir icons in Main Calibration.")
     return {
-        gold: ReadLootValueFromADBFrame(
-            framePath,
-            goldX,
-            goldY,
-            LootCropW,
-            LootCropH,
-            "gold"
-        ),
-        elixir: ReadLootValueFromADBFrame(
-            framePath,
-            elixirX,
-            elixirY,
-            LootCropW,
-            LootCropH,
-            "elixir"
-        )
+        gold: ReadLootValueFromADBFrame(frame, gold, pitch, "gold"),
+        elixir: ReadLootValueFromADBFrame(frame, elixir, pitch, "elixir")
     }
 }
 
@@ -3372,21 +2918,24 @@ UpgradeBuilding() {
 }
 
 CloseDrawer() {
-    global DrawerCloseBtnX, DrawerCloseBtnY
-    closeX := (DrawerCloseBtnX > 0) ? DrawerCloseBtnX : 1240
-    closeY := (DrawerCloseBtnY > 0) ? DrawerCloseBtnY : 38
-    RunADBTapAt(closeX, closeY, 200)
-    SafeFlowWait(400)
-    return true
+    ; The X is attached to the top-right of the game, not the old menu.
+    viewport := GetADBClientViewportRect()
+    return RunADBTapAt(viewport.x + viewport.width - viewport.height*.027,
+        viewport.y + viewport.height*.034, 200) && SafeFlowWait(400)
 }
 
 class LiveADBFlowPrimitives {
     __New() {
         this.TroopCounts := ""
+        this.Battle := ""
     }
 
     Do(name, args*) {
+        BotRunGuard.Check()
         CheckClashAppBeforeFlow(name)
+        BotRunGuard.Check()
+        InactivityRecovery.Check(name)
+        BotRunGuard.Check()
         switch name {
             case "log":
                 LogMessage(args[1])
@@ -3404,6 +2953,8 @@ class LiveADBFlowPrimitives {
                 return this.StartTimer(args[1])
             case "clear_tap":
                 return FlowClearTap()
+            case "clear_upgrade_selection":
+                return ClearUpgradeSelection()
             case "capture_fresh_frame":
                 return this.CaptureFreshFrame(args[1])
             case "detect_village_from_frame":
@@ -3449,8 +3000,7 @@ class LiveADBFlowPrimitives {
             case "read_wall_state_from_frame":
                 return this.ReadWallState(args[1])
             case "perform_wall_upgrades":
-                UpgradeWalls(args[1])
-                return true
+                return UpgradeWalls(args[1])
             case "read_lab_from_frame":
                 return ReadLabAvailabilityFromADBFrame(
                     this.RequireFramePath(args[1], "lab")
@@ -3472,9 +3022,21 @@ class LiveADBFlowPrimitives {
                     this.RequireFramePath(args[1], "clouds")
                 )
             case "read_loot_from_frame":
-                return ReadLootFromADBFrame(
-                    this.RequireFramePath(args[1], "base")
-                )
+                return ReadLootFromADBFrame(this.RequireFramePath(args[1], "base"))
+            case "begin_battle":
+                this.TroopCounts := ConfiguredTroopCounts()
+                this.Battle := MainBattleMonitor()
+                return true
+            case "finish_deployment":
+                if this.Battle.Ended
+                    LogMessage("Battle ended during deployment.")
+                else
+                    LogMessage("Deployment completed in " Round((A_TickCount - this.Battle.FirstDrop) / 1000, 1) " seconds.")
+                return true
+            case "poll_battle":
+                if !IsObject(this.Battle)
+                    this.Battle := MainBattleMonitor()
+                return this.Battle.Poll()
             case "tap_next_match":
                 return this.TapNextMatch()
             case "random_side":
@@ -3563,15 +3125,7 @@ class LiveADBFlowPrimitives {
         framePath := this.RequireFramePath(frame, "walls")
         thresholds := ReadResourceThresholdsFromADBFrame(framePath)
         builders := ReadBuilderAvailabilityFromADBFrame(framePath)
-        return {
-            canUpgrade: (thresholds.gold || thresholds.elixir)
-                && builders.free > 0
-                && !builders.goblin,
-            gold: thresholds.gold,
-            elixir: thresholds.elixir,
-            free: builders.free,
-            goblin: builders.goblin
-        }
+        return WallUpgradeState(builders, thresholds)
     }
 
     VerifyEmulator() {
@@ -3579,6 +3133,7 @@ class LiveADBFlowPrimitives {
         ready := EnsureADBConnection()
         if !ready.Ok
             throw Error(ready.Message)
+        GooglePlayWindow.ShowPlayer(false)
         if !IsADBPackageInstalled(ready.Serial, ADB_TARGET_PACKAGE)
             throw Error("Clash of Clans is not installed on the selected ADB device.")
         if !IsClashForeground(ready.Serial)
@@ -3587,9 +3142,12 @@ class LiveADBFlowPrimitives {
     }
 
     VerifyCalibration() {
+        global IsStarting
         viewportState := ValidateADBViewportRuntime()
         if !viewportState.Ok
             throw Error(viewportState.Message)
+        if IsStarting
+            InactivityRecovery.Probe()
         return true
     }
 
@@ -3668,12 +3226,7 @@ class LiveADBFlowPrimitives {
     }
 
     CloseDrawer() {
-        global DrawerCloseBtnX, DrawerCloseBtnY
-        closeX := (DrawerCloseBtnX > 0) ? DrawerCloseBtnX : 1240
-        closeY := (DrawerCloseBtnY > 0) ? DrawerCloseBtnY : 38
-        RunADBTapAt(closeX, closeY, 200)
-        SafeFlowWait(400)
-        return true
+        return CloseDrawer()
     }
 
     TapSuggestion(suggestion) {
@@ -3698,6 +3251,11 @@ class LiveADBFlowPrimitives {
 
     TapUpgradeConfirm() {
         global UpgradeConfirmX, UpgradeConfirmY
+        ; A failed confirmation makes the builder/lab flow clear and skip.
+        if WallScreen(CaptureADBFrame(true)).IsResourcePurchase() {
+            LogMessage("Missing resources. Skipping the gem offer.")
+            return false
+        }
         nominalPoint := ClientToADBPoint(
             UpgradeConfirmX,
             UpgradeConfirmY
@@ -3730,17 +3288,17 @@ class LiveADBFlowPrimitives {
 
     TapMainAttack() {
         global AttackBtnX, AttackBtnY
-        return RunADBTapAt(AttackBtnX, AttackBtnY, 200)
+        return RunADBTapAt(AttackBtnX, AttackBtnY, 80)
     }
 
     TapFindMatch() {
         global FindMatchBtnX, FindMatchBtnY
-        return RunADBTapAt(FindMatchBtnX, FindMatchBtnY, 800)
+        return RunADBTapAt(FindMatchBtnX, FindMatchBtnY, 400)
     }
 
     TapAttackStart() {
         global AttackStartBtnX, AttackStartBtnY
-        return RunADBTapAt(AttackStartBtnX, AttackStartBtnY, 1000)
+        return RunADBTapAt(AttackStartBtnX, AttackStartBtnY, 500)
     }
 
     TapNextMatch() {
@@ -3765,39 +3323,23 @@ class LiveADBFlowPrimitives {
         side := Sides[sideIndex]
         if (key == "1" || key == "2" || key == "3") {
             if !IsObject(this.TroopCounts)
-                this.TroopCounts := GetTroopCountsBattle()
+                this.TroopCounts := ConfiguredTroopCounts()
             slot := Integer(key)
             count := this.TroopCounts[slot]
             if (count <= 0)
                 return true
-            clickCount := Max(1, Round(count * 1.1))
-            delayMs := Max(20, 2000 // clickCount)
-            DeployTroopLine(
-                key,
-                clickCount,
-                delayMs,
-                side.startX,
-                side.startY,
-                side.endX,
-                side.endY
-            )
-            return true
+            DeployTroopLine(key, count, 65, side.startX, side.startY, side.endX, side.endY, this.Battle)
+        } else {
+            middle := MainDeploymentMidpoint(side)
+            DeploySinglePoint(key, middle.x, middle.y, this.Battle)
         }
-        DeploySinglePoint(key, side.startX, side.startY)
         return true
     }
 
     DeploySpell(key, sideName, adbShiftPixels) {
         global Sides
         sideIndex := Integer(SubStr(sideName, 5))
-        clickCount := key == "a" ? 7 : 2
-        DeployShiftedSpellLine(
-            key,
-            clickCount,
-            Sides[sideIndex],
-            adbShiftPixels,
-            750
-        )
+        DeployShiftedSpellLine(key, 7, Sides[sideIndex], adbShiftPixels, 115, this.Battle)
         return true
     }
 
@@ -3905,6 +3447,11 @@ FindReloadActionFromADBFrame(frame) {
             normalizedWord := NormalizeOCRFromFileWord(word, ocrScale)
             if !IsExplicitReloadActionText(normalizedWord.text)
                 continue
+            ; Ignore instructions in the dialog body. Only tap a recovery
+            ; action in the lower half of the card during periodic checks.
+            if frame.HasOwnProp("inactivity") && frame.inactivity
+                && !IsInactivityAction(normalizedWord, adbCrop.height)
+                continue
             adbX := adbCrop.x + normalizedWord.x + normalizedWord.w / 2
             adbY := adbCrop.y + normalizedWord.y + normalizedWord.h / 2
             clientPoint := ADBFramePointToClient(
@@ -3991,6 +3538,7 @@ StartBotLoop() {
         LogMessage("Main loop is already active; duplicate start ignored.")
         return
     }
+    guard := BotRunGuard()
     active := true
     try {
         operations := CreateADBMainFlowSections(LiveADBFlowPrimitives())
@@ -4008,15 +3556,19 @@ StartBotLoop() {
                     StatusText.Value := "Status: Recovery Failed"
                 }
             } catch as err {
-                if IsRunning {
-                    try {
-                        if RecoverHabumiAfterFlowError() {
-                            LogMessage("Habumi recovered; restarting the interrupted Main cycle.")
-                            continue
-                        }
-                    } catch as recoveryError {
-                        LogMessage("Habumi recovery failed: " recoveryError.Message)
+                if !IsRunning
+                    break
+                if err is GameReloadedError || InactivityRecovery.Probe() {
+                    InactivityRecovery.Restart()
+                    break
+                }
+                try {
+                    if RecoverHabumiAfterFlowError() {
+                        LogMessage("Habumi recovered; restarting the interrupted Main cycle.")
+                        continue
                     }
+                } catch as recoveryError {
+                    LogMessage("Habumi recovery failed: " recoveryError.Message)
                 }
                 if IsRunning
                     LogMessage("Main Village flow stopped: " err.Message)
@@ -4038,6 +3590,7 @@ StartBotLoop() {
     }
 }
 LegacyStartBotLoop() {
+    global MAIN_SPELL_INWARD_OFFSET_PIXELS
     global IsRunning, StatusText, StartBtn, PauseBtn
     global AttackBtnX, AttackBtnY, FindMatchBtnX, FindMatchBtnY, AttackStartBtnX, AttackStartBtnY
     global ReturnHomeClickX, ReturnHomeClickY, BattleLoadDelay, ReturnHomeColor, ReturnHomeTolerance
@@ -4150,13 +3703,6 @@ LegacyStartBotLoop() {
         lineStartY := side.startY
         lineEndX := side.endX
         lineEndY := side.endY
-        ; Shift spell line towards the center of the window by 200 pixels
-        spellStart := ShiftPointTowardsCenter(lineStartX, lineStartY, 200)
-        spellEnd := ShiftPointTowardsCenter(lineEndX, lineEndY, 200)
-        aLineStartX := spellStart.x
-        aLineStartY := spellStart.y
-        aLineEndX := spellEnd.x
-        aLineEndY := spellEnd.y
         ; Use the outer start point for single hero/siege deployments to stay far outside the red zone
         midX := lineStartX
         midY := lineStartY
@@ -4168,10 +3714,9 @@ LegacyStartBotLoop() {
             LogMessage("Farming: Scanning base loot amounts (post-viewport)...")
             if !SafeSleep(800) ; Wait for numbers to render fully
                 break
-            gold := 0
-            elixir := 0
-            GetLootValues(&gold, &elixir)
-            if (gold < MinGold && elixir < MinElixir) {
+            loot := ReadLootFromADBFrame(CaptureADBFrame(true))
+            gold := loot.gold.value, elixir := loot.elixir.value
+            if !EvaluateLootAttackDecision(loot.gold, loot.elixir, MinGold, MinElixir).attack {
                 if IsAtHomeVillage() {
                     LogMessage("Farming: Detected Home Village during search. Restarting cycle...")
                     continue
@@ -4184,45 +3729,14 @@ LegacyStartBotLoop() {
             }
             LogMessage(Format("Farming: Loot threshold met (G:{}/E:{}). Launching attack!", gold, elixir))
         }
-        ; Scan troop counts from the battle bar
-        LogMessage("Scanning battle troop counts...")
-        activeCounts := GetTroopCountsBattle()
-        ; 1. Deploy Troop 1 (if count > 0)
-        t1Count := activeCounts[1]
-        if (t1Count > 0) {
-            clickCount1 := Round(t1Count * 1.1)
-            delayMs1 := 2000 // clickCount1
-            if (delayMs1 < 20)
-                delayMs1 := 20
-            LogMessage(Format("Deploying Troop 1 ({}x, using {} clicks, delay {}ms)...", t1Count, clickCount1, delayMs1))
-            DeployTroopLine("1", clickCount1, delayMs1, lineStartX, lineStartY, lineEndX, lineEndY)
+        for slot, clicks in ConfiguredTroopCounts() {
+            if clicks > 0
+                DeployTroopLine(String(slot), clicks, Max(20, 2000 // clicks), lineStartX, lineStartY, lineEndX, lineEndY)
             if !IsRunning
                 break
         }
-        ; 2. Deploy Troop 2 (if count > 0)
-        t2Count := activeCounts[2]
-        if (t2Count > 0) {
-            clickCount2 := Round(t2Count * 1.1)
-            delayMs2 := 2000 // clickCount2
-            if (delayMs2 < 20)
-                delayMs2 := 20
-            LogMessage(Format("Deploying Troop 2 ({}x, using {} clicks, delay {}ms)...", t2Count, clickCount2, delayMs2))
-            DeployTroopLine("2", clickCount2, delayMs2, lineStartX, lineStartY, lineEndX, lineEndY)
-            if !IsRunning
-                break
-        }
-        ; 3. Deploy Troop 3 (if count > 0)
-        t3Count := activeCounts[3]
-        if (t3Count > 0) {
-            clickCount3 := Round(t3Count * 1.1)
-            delayMs3 := 2000 // clickCount3
-            if (delayMs3 < 20)
-                delayMs3 := 20
-            LogMessage(Format("Deploying Troop 3 ({}x, using {} clicks, delay {}ms)...", t3Count, clickCount3, delayMs3))
-            DeployTroopLine("3", clickCount3, delayMs3, lineStartX, lineStartY, lineEndX, lineEndY)
-            if !IsRunning
-                break
-        }
+        if !IsRunning
+            break
         ; 4. Deploy Siege Machine (z)
         LogMessage("Deploying Siege Machine (z)...")
         DeploySinglePoint("z", midX, midY)
@@ -4238,8 +3752,7 @@ LegacyStartBotLoop() {
             break
         ; 6. Deploy Spell (a)
         LogMessage("Deploying Spell (a)...")
-        DeploySingleLine("a", 7, aLineStartX, aLineStartY, aLineEndX, aLineEndY, 750)
-        DeploySingleLine("s", 2, aLineStartX, aLineStartY, aLineEndX, aLineEndY, 750)
+        DeployShiftedSpellLine("a", 7, side, MAIN_SPELL_INWARD_OFFSET_PIXELS, 750)
         if !IsRunning
             break
         ; Step 6: Wait for battle to progress, then trigger Hero abilities via ADB
@@ -4300,27 +3813,19 @@ ClearingClick() {
 }
 
 FlowClearTap() {
-    global WarLogoX, WarLogoY
+    ; Right-side gap between the last Main resource bar and the Shop.
     viewport := GetADBClientViewportRect()
-    oppositeX := viewport.x + viewport.width - 1 - (WarLogoX - viewport.x)
-    if !RunADBTapAt(oppositeX, WarLogoY, 200)
-        return false
-    return RunADBTapAt(WarLogoX, WarLogoY, 200)
+    return RunADBTapAt(viewport.x + viewport.width - viewport.height * .074,
+        viewport.y + viewport.height * .373, 80)
 }
 
 SafeSleep(ms) {
     global IsRunning, IsBBRunning
-    loopCount := ms // 100
-    remainder := Mod(ms, 100)
-    Loop loopCount {
+    deadline := A_TickCount + ms
+    while (remaining := deadline - A_TickCount) > 0 {
         if !(IsRunning || IsBBRunning)
             return false
-        Sleep 100
-    }
-    if remainder > 0 {
-        if !(IsRunning || IsBBRunning)
-            return false
-        Sleep remainder
+        Sleep Min(25, remaining)
     }
     return (IsRunning || IsBBRunning)
 }
@@ -4365,8 +3870,7 @@ SelectBattleSlot(keyOrSlot) {
         "w", {x: 616, y: 734}, "6", {x: 616, y: 734},
         "e", {x: 710, y: 734}, "7", {x: 710, y: 734},
         "r", {x: 800, y: 734}, "8", {x: 800, y: 734},
-        "a", {x: 893, y: 734}, "9", {x: 893, y: 734},
-        "s", {x: 986, y: 734}, "10", {x: 986, y: 734}
+        "a", {x: 893, y: 734}, "9", {x: 893, y: 734}
     )
     lowerKey := StrLower(keyOrSlot)
     if slotMap.Has(lowerKey) {
@@ -4377,7 +3881,11 @@ SelectBattleSlot(keyOrSlot) {
 
 SendKey(keyName) {
     try {
-        SelectBattleSlot(keyName)
+        global ADBProvider, GPGDE_PROVIDER
+        ; Google Play Games displays native shortcuts. An extra 1280x800
+        ; slot tap hits the map on a 1920x1080 display.
+        if ADBProvider != GPGDE_PROVIDER
+            SelectBattleSlot(keyName)
         interaction := CreateLiveADBClientInteraction()
         keyCode := RegExMatch(keyName, "^\d$") ? "KEYCODE_" keyName : "KEYCODE_" StrUpper(keyName)
         WaitForADBActionPreDelay(50)
@@ -4388,188 +3896,29 @@ SendKey(keyName) {
         return false
     }
 }
-DeployTroopLine(hotkeyName, clickCount, delayMs, startX, startY, endX, endY) {
-    global IsRunning
-    if !IsRunning
-        return
-    SendKey(hotkeyName)
-    if !SafeFlowWait(150)
-        return
-    Loop clickCount {
-        if !IsRunning
-            break
-        t := (clickCount > 1) ? (A_Index - 1) / (clickCount - 1) : 0
-        rx := startX + t * (endX - startX)
-        ry := startY + t * (endY - startY)
-        if !RunADBTapAt(rx, ry, delayMs)
-            break
-    }
-    SafeFlowWait(300)
+DeployTroopLine(hotkeyName, clickCount, delayMs, startX, startY, endX, endY, battle := "") {
+    DeployMainLine(hotkeyName, clickCount, startX, startY, endX, endY, delayMs, 0, battle)
 }
-DeploySinglePoint(hotkeyName, x, y) {
-    global IsRunning
-    if !IsRunning
-        return
-    SendKey(hotkeyName)
-    if !RunADBTapAt(x, y, 350)
-        return
-    SafeFlowWait(150)
+DeploySinglePoint(hotkeyName, x, y, battle := "") {
+    DeployMainLine(hotkeyName, 1, x, y, x, y, 100, 0, battle)
 }
-DeploySingleLine(hotkeyName, clickCount, startX, startY, endX, endY, clickDelay := 150) {
-    global IsRunning, DeployDelta
-    if !IsRunning
-        return
-    SendKey(hotkeyName)
-    if !SafeSleep(750)
-        return
-    Loop clickCount {
-        if !IsRunning
-            break
-        t := (clickCount > 1) ? (A_Index - 1) / (clickCount - 1) : 0.5
-        rx := startX + t * (endX - startX)
-        ry := startY + t * (endY - startY)
-        RandomADBClick(rx, ry, DeployDelta)
-        if !SafeSleep(clickDelay)
-            break
-    }
+DeployShiftedSpellLine(hotkeyName, clickCount, side, adbShiftPixels, clickDelay := 115, battle := "") {
+    DeployMainLine(hotkeyName, clickCount, side.startX, side.startY, side.endX, side.endY,
+        clickDelay, adbShiftPixels, battle)
 }
 
-DeployShiftedSpellLine(hotkeyName, clickCount, side, adbShiftPixels, clickDelay := 750) {
-    global IsRunning
-    if !IsRunning
-        return
-    SendKey(hotkeyName)
-    if !SafeFlowWait(750)
-        return
-    Loop clickCount {
-        if !IsRunning
-            return
-        t := clickCount > 1 ? (A_Index - 1) / (clickCount - 1) : 0.5
-        clientX := side.startX + t * (side.endX - side.startX)
-        clientY := side.startY + t * (side.endY - side.startY)
-        if !RunADBShiftedPlacementAt(
-            clientX,
-            clientY,
-            adbShiftPixels,
-            clickDelay
-        )
-            return
-    }
-}
-
-IsGolden(x, y) {
-    try {
-        framePath := CaptureADBFrame(true)
-        if !FileExist(framePath)
-            return false
-        offsetsX := [-7, -3, 0, 3, 7]
-        offsetsY := [-7, -3, 0, 3, 7]
-        for dx in offsetsX {
-            for dy in offsetsY {
-                c := GetADBFramePixelColor(framePath, x + dx, y + dy)
-                hx := Integer(c)
-                r := (hx >> 16) & 0xFF
-                g := (hx >> 8) & 0xFF
-                b := hx & 0xFF
-                if (r > 130) && (g > 100) && (r > b + 15) && (g > b - 30)
-                    return true
-            }
-        }
-        return false
-    } catch {
-        return false
-    }
-}
 AreCloudsPresent() {
     framePath := CaptureADBFrame(true)
     if !FileExist(framePath)
         return false
     return AreCloudsPresentInADBFrame(framePath)
 }
-IsAttackBtnColor(r, g, b) {
-    ; 1. Brown Wood Shield Background (legacy UI)
-    isBrownWood := (r > g) && (g > b) && (r - b >= 25) && (g - b >= 10) && (r >= 70 && r <= 250)
-    ; 2. Tan / Beige / Yellow Paper Map (legacy UI)
-    isTanMap := (r >= 180) && (g >= 140) && (b >= 90) && (r >= g) && (g >= b * 0.75)
-    ; 3. New Golden/Yellow Battle Button (current UI: e.g. RGB 255, 238, 73)
-    isGoldYellow := (r >= 200) && (g >= 170) && (b <= 130) && (r >= g) && (g > b + 40)
-    return isBrownWood || isTanMap || isGoldYellow
-}
-
-IsAttackBtnPresentADB(x, y, framePath := "") {
-    try {
-        if (framePath = "")
-            framePath := CaptureADBFrame(true)
-        if !FileExist(framePath)
-            return false
-        return IsAttackButtonInADBFrame(framePath, x, y)
-    } catch {
-        return false
-    }
-}
-
 IsAtHomeVillage() {
-    firstFrame := CaptureADBFrame(true)
-    if !FileExist(firstFrame)
-        return false
-    isHome := IsAttackBtnPresentADB(AttackBtnX - 45, AttackBtnY, firstFrame) || IsAttackBtnPresentADB(AttackBtnX + 45, AttackBtnY, firstFrame)
-    if !isHome
-        return false
-    Sleep 300
-    secondFrame := CaptureADBFrame(true)
-    if !FileExist(secondFrame)
-        return false
-    isHome := IsAttackBtnPresentADB(AttackBtnX - 45, AttackBtnY, secondFrame) || IsAttackBtnPresentADB(AttackBtnX + 45, AttackBtnY, secondFrame)
-    if !isHome
-        return false
-    if !IsWarLogoPresent(secondFrame)
-        return false
-    return true
-}
-IsWarLogoColor(r, g, b) {
-    ; 1. Dark Elixir Droplet / Bar container (e.g. RGB 45, 35, 45, or dark purple/black)
-    isDarkElixir := (r <= 100) && (g <= 90) && (b <= 110) && (r + g + b <= 280)
-    ; 2. Silver / White Sword Blades (e.g. RGB 240, 235, 225)
-    isSilverSword := (r >= 150) && (g >= 150) && (b >= 130) && (Abs(r - g) <= 40) && (Abs(g - b) <= 40)
-    ; 3. Brown Wood Shield (e.g. RGB 140, 75, 30)
-    isBrownWood := (r > g) && (g > b) && (r - b >= 20) && (g - b >= 5) && (r >= 70 && r <= 250)
-    ; 4. Gold / Orange Outer Frame (e.g. RGB 245, 175, 50)
-    isGoldFrame := (r >= 180) && (g >= 110) && (b <= 130) && (r > g + 15)
-    return isDarkElixir || isSilverSword || isBrownWood || isGoldFrame
+    return DetectVillageFromADBFrame(CaptureADBFrame(true)) == "main"
 }
 
-IsWarLogoPresentADB(x, y, framePath := "") {
-    ; Check center and 4 diagonal offset points (+/- 20px)
-    if (framePath = "")
-        framePath := CaptureADBFrame(true)
-    if !FileExist(framePath)
-        return false
-    offsets := [{x:0, y:0}, {x:-20, y:-20}, {x:20, y:-20}, {x:-20, y:20}, {x:20, y:20}]
-    for pt in offsets {
-        try {
-            c := GetADBFramePixelColor(framePath, x + pt.x, y + pt.y)
-            actualHex := Integer(c)
-            r := (actualHex >> 16) & 0xFF
-            g := (actualHex >> 8) & 0xFF
-            b := actualHex & 0xFF
-            if IsWarLogoColor(r, g, b)
-                return true
-        }
-    }
-    return false
-}
-
-IsWarLogoPresent(framePath := "") {
-    targetX := (WarLogoX > 0) ? WarLogoX : ((MVLogoX > 0) ? MVLogoX : WarLogoX)
-    targetY := (WarLogoY > 0) ? WarLogoY : ((MVLogoY > 0) ? MVLogoY : WarLogoY)
-    return IsWarLogoPresentADB(targetX, targetY, framePath)
-}
 IsAtBuilderBase() {
-    framePath := CaptureADBFrame(true)
-    if !FileExist(framePath)
-        return false
-    hasAttackBtn := IsAttackBtnPresentADB(BBAttackBtnX - 45, BBAttackBtnY, framePath) || IsAttackBtnPresentADB(BBAttackBtnX + 45, BBAttackBtnY, framePath)
-    return hasAttackBtn && !IsWarLogoPresent(framePath)
+    return DetectVillageFromADBFrame(CaptureADBFrame(true)) == "builder"
 }
 DeployBBTroops(side, phase) {
     global DeployDelta, BBClickCount
@@ -4591,8 +3940,8 @@ DeployBBTroops(side, phase) {
             }
             rx := side.startX + t * (side.endX - side.startX)
             ry := side.startY + t * (side.endY - side.startY)
-            display := GetADBDisplaySize()
-            ry := Min(ry, Round(display.height * 0.83))
+            viewport := GetADBClientViewportRect()
+            ry := Min(ry, Round(viewport.y + viewport.height * 0.83))
             RandomADBClick(rx, ry, DeployDelta)
             SafeSleep(100)
         }
@@ -4605,7 +3954,11 @@ class LiveBuilderBasePrimitives {
     }
 
     Do(name, args*) {
+        BotRunGuard.Check()
         CheckClashAppBeforeFlow(name)
+        BotRunGuard.Check()
+        InactivityRecovery.Check(name)
+        BotRunGuard.Check()
         switch name {
             case "log":
                 LogMessage(args[1])
@@ -4643,6 +3996,13 @@ class LiveBuilderBasePrimitives {
                 return true
             case "capture_builder_frame":
                 return CaptureLiveBuilderBaseFrame(args[1])
+            case "check_builder_speed":
+                screen := BattleScreen(args[1].path)
+                if button := screen.OneX() {
+                    LogMessage("Builder Base: 1x visible, switching to 4x.")
+                    RunADBDirectTapAt(button.x, button.y)
+                }
+                return true
             case "analyze_builder_three_stars":
                 return AnalyzeLiveBuilderBaseThreeStars(args[1])
             case "tap_return_home":
@@ -4700,96 +4060,21 @@ IsLiveBuilderBasePNG(framePath) {
 
 AnalyzeLiveBuilderBaseThreeStars(frame) {
     global BBStar1X, BBStar1Y, BBStar2X, BBStar2Y, BBStar3X, BBStar3Y
-    if !IsObject(frame) || !frame.HasOwnProp("path")
+    if !IsObject(frame) || !frame.HasOwnProp("path") || !IsLiveBuilderBasePNG(frame.path)
         return false
-    if !IsLiveBuilderBasePNG(frame.path)
-        return false
-
-    stars := [
-        {x: BBStar1X, y: BBStar1Y},
-        {x: BBStar2X, y: BBStar2Y},
-        {x: BBStar3X, y: BBStar3Y}
+    points := [
+        ClientToADBPoint(BBStar1X, BBStar1Y),
+        ClientToADBPoint(BBStar2X, BBStar2Y),
+        ClientToADBPoint(BBStar3X, BBStar3Y)
     ]
-    InitGDIPlus()
-    bitmap := 0
-    if DllCall(
-        "gdiplus\GdipCreateBitmapFromFile",
-        "wstr",
-        frame.path,
-        "ptr*",
-        &bitmap
-    ) != 0
-        return false
-
-    goldenCount := 0
-    try {
-        for index, star in stars {
-            adbPoint := ClientToADBPoint(star.x, star.y)
-            isGolden := IsLiveBuilderBaseGoldenStar(
-                bitmap,
-                adbPoint.x,
-                adbPoint.y
-            )
-            if isGolden
-                goldenCount += 1
-            centerColor := ReadLiveBuilderBasePixel(
-                bitmap,
-                adbPoint.x,
-                adbPoint.y
-            )
-            LogMessage(
-                "Builder Base star " index ": #"
-                    Format("{:06X}", centerColor) " at ADB("
-                    adbPoint.x "," adbPoint.y ") "
-                    (isGolden ? "GOLD" : "BRONZE") "."
-            )
-        }
-    } finally {
-        DllCall("gdiplus\GdipDisposeImage", "ptr", bitmap)
+    screen := FramePixels(frame.path)
+    result := ReadBuilderStars(screen, points)
+    for index, point in points {
+        LogMessage(Format("Builder Base star {}: #{:06X} at ADB({},{}) {}.",
+            index, screen.Pixel(point.x, point.y), point.x, point.y, result.states[index]))
     }
-    LogMessage("Builder Base star analysis: " goldenCount "/3 gold.")
-    return goldenCount == 3
-}
-
-IsLiveBuilderBaseGoldenStar(bitmap, centerX, centerY) {
-    for dx in [-7, -3, 0, 3, 7] {
-        for dy in [-7, -3, 0, 3, 7] {
-            color := ReadLiveBuilderBasePixel(
-                bitmap,
-                centerX + dx,
-                centerY + dy
-            )
-            if IsLiveBuilderBaseGoldenColor(color)
-                return true
-        }
-    }
-    return false
-}
-
-IsLiveBuilderBaseGoldenColor(color) {
-    r := (color >> 16) & 0xFF
-    g := (color >> 8) & 0xFF
-    b := color & 0xFF
-    return (r > 130) && (g > 100)
-        && (r > b + 15) && (g > b - 30)
-}
-
-ReadLiveBuilderBasePixel(bitmap, x, y) {
-    color := 0
-    status := DllCall(
-        "gdiplus\GdipBitmapGetPixel",
-        "ptr",
-        bitmap,
-        "int",
-        Round(x),
-        "int",
-        Round(y),
-        "uint*",
-        &color
-    )
-    if (status != 0)
-        return 0
-    return color & 0xFFFFFF
+    LogMessage("Builder Base stage one: " result.bronze "/3 bronze.")
+    return result.bronze == 3
 }
 
 DetectLiveBuilderBaseHome(frame) {
@@ -4802,6 +4087,7 @@ DetectLiveBuilderBaseHome(frame) {
 
 RunBuilderBaseLoop() {
     global IsRunning, IsBBRunning, StatusText, StartBtn, PauseBtn
+    guard := BotRunGuard()
     LogMessage("--- Starting Builder Base Loop ---")
     try {
         flow := BuilderBaseFlow(LiveBuilderBasePrimitives())
@@ -4810,6 +4096,12 @@ RunBuilderBaseLoop() {
         LogMessage(err.Message)
         SetTimer(UnifiedStart, -100)
     } catch as err {
+        if !IsBBRunning
+            return
+        if err is GameReloadedError || InactivityRecovery.Probe() {
+            InactivityRecovery.Restart()
+            return
+        }
         StatusText.Value := "Status: Error (see activity log)"
         LogMessage(
             "Builder Base loop failed: " err.Message
@@ -4832,9 +4124,6 @@ ResetViewport() {
     global IsRunning, IsCalibrating, IsStarting
     try {
         viewport := GetADBClientViewportRect()
-        LogMessage("Viewport: Sending ADB focus tap inside the Android display...")
-        ADBClickFraction(0.8, 0.3)
-        RandomizedDelay(300)
         LogMessage("Viewport: Zooming all the way out...")
         RunADBPinchAt(viewport.x + viewport.width // 2, viewport.y + viewport.height // 2, 300)
         RandomizedDelay(300)
@@ -4864,20 +4153,6 @@ ZoomOutBB() {
 ShowToolTip(message) {
     ToolTip message
     SetTimer () => ToolTip(), -3000
-}
-ShiftPointTowardsCenter(x, y, shiftDist := 250) {
-    viewport := GetADBClientViewportRect()
-    cx := viewport.x + viewport.width // 2
-    cy := viewport.y + viewport.height // 2
-    dx := cx - x
-    dy := cy - y
-    dist := Sqrt(dx*dx + dy*dy)
-    if (dist > 0) {
-        rx := x + (dx / dist) * shiftDist
-        ry := y + (dy / dist) * shiftDist
-        return {x: Round(rx), y: Round(ry)}
-    }
-    return {x: x, y: y}
 }
 ; ==============================================================================
 ; HOTKEYS AND CONTEXT SENSITIVITY
@@ -4994,14 +4269,9 @@ Space:: {
         case 3:
             WarLogoX := mx
             WarLogoY := my
-            try {
-                WarLogoColor := GetADBPixelColor(mx, my, true)
-            } catch {
-                WarLogoColor := 0x2E242F
-            }
-            if (!WarLogoColor || WarLogoColor == 0)
-                WarLogoColor := 0x2E242F
-            LogMessage(Format("Calibrated Village Identifier (Dark Elixir): {}, {} (Color: 0x{:06X})", mx, my, WarLogoColor))
+            ; Detection checks a dark-color range, never this legacy sample.
+            WarLogoColor := 0x2E242F
+            LogMessage(Format("Calibrated Village Identifier (Dark Elixir): {}, {}", mx, my))
             CalibStep := 4
             UpdateCalibrationUI()
         case 4:
@@ -5024,8 +4294,10 @@ Space:: {
             UpdateCalibrationUI()
         case 7:
             BuilderFaceX := mx
-            BuilderFaceY := my
-            LogMessage(Format("Calibrated Builder Count Badge: {}, {}", mx, my))
+            ; Keep the saved anchor on the fraction for compatibility with
+            ; existing badge OCR. The face and count open the same drawer.
+            BuilderFaceY := my + Round((ADBViewportBottom - ADBViewportTop) * .030)
+            LogMessage(Format("Calibrated Builder Face: {}, {}", mx, my))
             CalibStep := 8
             UpdateCalibrationUI()
         case 8:
@@ -5173,14 +4445,7 @@ Space:: {
         case 29:
             ReturnHomeClickX := mx
             ReturnHomeClickY := my
-            try {
-                ReturnHomeClickColor := GetADBPixelColor(mx, my, true)
-            } catch {
-                ReturnHomeClickColor := 0xFFFFFF
-            }
-            if (!ReturnHomeClickColor || ReturnHomeClickColor == 0)
-                ReturnHomeClickColor := 0xFFFFFF
-            LogMessage(Format("Calibrated Return Home Click: {}, {} (Color: 0x{:06X})", mx, my, ReturnHomeClickColor))
+            LogMessage(Format("Calibrated Return Home Click: {}, {}", mx, my))
             ; Auto-calculate cloud points inside the Android viewport, excluding emulator chrome.
             if (ADBViewportRight > ADBViewportLeft && ADBViewportBottom > ADBViewportTop) {
                 global CloudPt1X, CloudPt1Y, CloudPt2X, CloudPt2Y, CloudPt3X, CloudPt3Y, CloudPt4X, CloudPt4Y
@@ -5219,7 +4484,7 @@ Esc:: {
 Space:: {
     global BBCalibStep, IsBBCalibrating
     global BBAttackBtnX, BBAttackBtnY, BBFindMatchBtnX, BBFindMatchBtnY
-    global BBStar1X, BBStar1Y, BBStar2X, BBStar2Y, BBStar3X, BBStar3Y, BBStarColor
+    global BBStar1X, BBStar1Y, BBStar2X, BBStar2Y, BBStar3X, BBStar3Y
     global BBSide1StartX, BBSide1StartY, BBSide1EndX, BBSide1EndY
     global BBSide2StartX, BBSide2StartY, BBSide2EndX, BBSide2EndY
     global BBSide3StartX, BBSide3StartY, BBSide3EndX, BBSide3EndY
@@ -5250,8 +4515,7 @@ Space:: {
         case 3:
             BBStar1X := mx
             BBStar1Y := my
-            BBStarColor := GetADBPixelColor(mx, my, true)
-            LogMessage(Format("Calibrated Star 1: {}, {} (Color: {})", mx, my, BBStarColor))
+            LogMessage(Format("Calibrated Star 1: {}, {}", mx, my))
             BBCalibStep := 4
             UpdateBBCalibrationUI()
         case 4:
@@ -5264,8 +4528,6 @@ Space:: {
             BBStar3X := mx
             BBStar3Y := my
             LogMessage(Format("Calibrated Star 3: {}, {}", mx, my))
-            ; Automatically zoom out for Builder Base sides calibration
-            ZoomOutBB()
             BBCalibStep := 6
             UpdateBBCalibrationUI()
         case 6:
@@ -5344,6 +4606,11 @@ UnifiedStart() {
         return
     }
 
+    if BotRunGuard.Active
+        return
+    guard := BotRunGuard()
+    resume := InactivityRecovery.Resume
+    InactivityRecovery.Resume := false
     IsStarting := true
     StatusText.Value := "Status: Starting"
     StartBtn.Enabled := false
@@ -5353,12 +4620,18 @@ UnifiedStart() {
         WaitForHabumiWatchdog(false)
         if !IsStarting
             throw Error("Startup cancelled.")
-        hours := Integer(DDHours.Text)
-        minutes := Integer(DDMinutes.Text)
-        TimerDurationMs := (hours * 3600 + minutes * 60) * 1000
-        TimerStartTick := 0
-        SessionCompletedAttacks := 0
+        if !resume {
+            hours := Integer(DDHours.Text)
+            minutes := Integer(DDMinutes.Text)
+            TimerDurationMs := (hours * 3600 + minutes * 60) * 1000
+            TimerStartTick := 0
+            SessionCompletedAttacks := 0
+        } else if IsTimerUp() {
+            PauseBot()
+            return
+        }
         state := {
+            resume: resume,
             timerMs: TimerDurationMs,
             mainCalibrated: true,
             builderCalibrated: true
@@ -5452,6 +4725,9 @@ LegacyUnifiedStart() {
 }
 ^+F1:: {
     UnifiedStart()
+}
+^+F3:: {
+    GooglePlayWindow.ShowPlayer(true)
 }
 ^+F2:: {
     PauseBot()

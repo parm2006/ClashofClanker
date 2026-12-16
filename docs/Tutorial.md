@@ -15,7 +15,8 @@ Everything needed (`ClashOfClanker.exe`, bundled `ClashOfClankerSetup.exe` updat
 2. Download and run **[ClashOfClankerSetup.exe](https://github.com/parm2006/ClashofClanker/releases/latest/download/ClashOfClankerSetup.exe)** (~343 KB; installs to `%LocalAppData%\ClashOfClanker` with shortcuts and no admin prompt — verify via [SHA256SUMS.txt](https://github.com/parm2006/ClashofClanker/releases/latest/download/SHA256SUMS.txt)).
 3. Launch **Clash of Clanker**, match **Target Window Title** in **Control** to your emulator window, select your emulator in **ADB**, and click **Test Connection**.
 4. Open **Calib** and run **[Main Calib](#main-village-30-steps)** (30 steps).
-5. Review **Farming** and **Settings** (see [Auto-Farm & Upgrades](https://parm2006.github.io/ClashofClanker/guides/auto-farm-upgrades/)), return to your Main Village, and click **Start Bot** (`Ctrl + Shift + F1`).
+5. If **Rate Clash of Clans** appears on the first run, choose **Never** to prevent the review prompt from interrupting a battle.
+6. Review **Farming** and **Settings** (see [Auto-Farm & Upgrades](https://parm2006.github.io/ClashofClanker/guides/auto-farm-upgrades/)), return to your Main Village, and click **Start Bot** (`Ctrl + Shift + F1`).
 
 Settings save automatically to `config.ini`. Future updates can be installed from the built-in **Update** tab (or by re-running `ClashOfClankerSetup.exe`) while keeping `config.ini` intact.
 
@@ -55,8 +56,8 @@ Click **Main Calib** (`Ctrl + Shift + Alt + F1`):
 | 1–2 | Top-left and bottom-right of the Android game screen only (exclude emulator borders/sidebars). |
 | 3 | Village identifier: Dark Elixir drop icon or bar. |
 | 4–6 | Dark Elixir, Elixir, and Gold storage threshold bars, in that order. |
-| 7–8 | Builder count badge and laboratory count badge. |
-| 9–14 | Upgrade More, Add Wall, Remove Wall, Gold wall, Elixir wall, and Confirm buttons. |
+| 7–8 | Builder face above the count, then the laboratory count badge. The hammer opens Build. |
+| 9–14 | Tap the builder face to open Buildings & Heroes. Select a Wall row, leave the drawer open, then mark the center of Upgrade More. Click it to mark Add Wall (+1), Remove Wall, Gold, Elixir, and Confirm. |
 | 15–17 | Attack, Find a Match, and green Attack button. |
 | 18–20 | Center of Gold coin icon, center of Elixir drop icon (matchmaking), and Next Match. |
 | 21–28 | Start/end points for 4 deployment lines: bottom-right, bottom-left, top-left, top-right. |
@@ -72,16 +73,16 @@ Run Main Calib first, open Builder Base, and press `Ctrl + Shift + Alt + F2`:
 | Steps | Targets |
 | --- | --- |
 | 1–2 | Builder Base Attack and Find a Match. |
-| 3–5 | Three star centers on the results screen. |
-| 6–13 | Start/end points for 4 deployment lines (same side order), pressing **Enter** after Step 13. |
+| 3–5 | Mark the three star centers under **Overall Damage** during battle. Empty slots work too. |
+| 6–13 | Zoom all the way out, then mark the start/end points for 4 deployment lines (same side order), pressing **Enter** after Step 13. |
 
 Recalibrate if you change emulator, resolution, viewport layout, or move collectors. Moving the window on your desktop does not require recalibration.
 
 ## Automated behavior
 
-- **Main Village loop:** Collects resources, checks upgrade thresholds/badges, filters loot (skips only if *both* Gold and Elixir fall below limits), deploys troops/siege/heroes/spells across 4 lines, triggers hero abilities, and returns home. Works with any army (spam armies like **Mass Dragons** perform best).
+- **Main Village loop:** Collects resources, checks upgrade thresholds/badges, reads Gold and Elixir separately using color and high-contrast OCR, then attacks if either amount meets its minimum. If both reads fail, the bot attacks to avoid an endless search. Deployment uses troop slots **1, 2, 3** (14 taps each by default, adjustable in Settings), siege **Z**, heroes **Q, W, E, R**, then seven casts of spell **A**. The bot uses the configured taps without reading troop counts. Spells move toward the center by up to 75 Android pixels vertically and 2.5 times that distance horizontally (rounded to 188 pixels). Hero abilities are due 30 seconds after the first hero placement. After two minutes from the first placement, the bot looks for the 1× speed button. Heroes and siege share the midpoint of the selected line. Reward cards auto-select. If the treat box appears, the bot taps at Return Home up to five times, checking the screen between taps, then uses the same point for Continue.
 - **Auto-upgrades:** Picks top builder/lab items from Supercell’s **Recommended Upgrades** list while skipping Heroes by default (**Allow Hero Upgrades** overrides this; **No upgrades** disables all upgrades). Pet and workshop upgrades are not automated.
-- **Builder Base:** Queued for a new-UI update.
+- **Builder Base** zooms out before deployment and checks for three bronze stars in stage one. Stage two monitors speed and Return Home without checking stars.
 
 ## Hotkeys
 
@@ -95,7 +96,7 @@ Recalibrate if you change emulator, resolution, viewport layout, or move collect
 
 ## Troubleshooting
 
-Once calibrated, the bot runs behind other windows or on another virtual desktop via ADB as long as CoC stays open inside Android.
+You can cover or minimize Google Play Games and switch desktops. Press **Ctrl+Shift+F3** to show the player. Startup tries to restore an inaccessible player. A failed restore leaves ADB running. Pause leaves the game open inside Android.
 
 | Problem | Check |
 | --- | --- |
@@ -121,8 +122,20 @@ Open the **Update** tab inside Clash of Clanker and click **Update Now** (or **F
    Double-click **`ADBcoc_bot.ahk`** to run from source, or **`ADBcoc_bot_click_visualizer.ahk`** (with main bot closed) to inspect/test live taps and OCR regions.
 3. **Build binaries:**
    ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build_release.ps1 -Version "3.0.3"
+   powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build_release.ps1 -Version "3.0.4"
    powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build_installer_cpp.ps1 -RunTests -WriteChecksums
    ```
 
 Licensed under [GNU GPL v3](../LICENSE). Automated play violates Supercell’s Terms of Service and carries account suspension/ban risk; use at your own risk.
+
+### Building and wall selection
+
+The builder face opens Buildings & Heroes. The bot reads the names on available cards, ignoring active timers. It takes the first eligible building in display order. Both the color and high-contrast readings can flag a hero. The existing **Allow Hero Upgrades** setting opts into hero selection.
+
+With auto walls enabled, regular building upgrades go first while all three resource thresholds are met. The bot rechecks the bars and builder count after each attempt. It reserves the last regular builder for walls. If more than one builder remains free, it waits until a later cycle to upgrade walls.
+
+At exactly one free regular builder, the bot checks Gold and Elixir independently. It uses Elixir when both meet their thresholds, Gold when only Gold qualifies, and skips walls when neither qualifies. Dark Elixir does not affect walls. The bot scrolls down four times, then searches from the bottom up. It chooses the lowest readable white wall price on the first matching page and taps the calibrated Upgrade More and Add Wall (+1) points. It adds one wall at a time, up to four total. If the price turns red, it taps Remove once and checks that the price is white again. It taps Okay when the displayed total matches the selected currency and buys a whole number of walls within the requested batch. If the game selected fewer walls, the displayed total determines the actual count. An unreadable total or a gem offer is cleared and skipped.
+
+### Inactivity recovery
+
+At startup, every 15 minutes during a run, and on a flow error, the controller checks a fresh Android frame for the disconnect dialog. It locates Reload Game or Reconnect by OCR, taps the detected label, waits 10 seconds, and starts village detection again. Pausing cancels the restart. Recovery preserves the auto-stop timer.

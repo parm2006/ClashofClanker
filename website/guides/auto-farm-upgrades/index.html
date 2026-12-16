@@ -160,7 +160,7 @@
           <li><strong>Collect resources:</strong> Taps every calibrated Gold Mine, Elixir Collector, and Dark Elixir Drill.</li>
           <li><strong>Check upgrades:</strong> Inspects your calibrated Dark Elixir, Elixir, and Gold storage threshold bars, plus builder/lab availability badges.</li>
           <li><strong>Find a match (Rust OCR):</strong> Reads Gold and Elixir counts via native <code>bin/vision_hook.exe</code>. Skips the base only if <em>both</em> fall below your Farming limits; either one above target starts the attack.</li>
-          <li><strong>Deploy &amp; Return Home:</strong> Sweeps troops, siege machines, heroes, and spells across your four calibrated lines, activates hero abilities, and returns home when battle finishes.</li>
+          <li><strong>Deploy &amp; Return Home:</strong> Deploys troops, heroes, the siege machine, then spells along one of your four calibrated lines. Spells move toward the center by up to 75 Android pixels vertically and 2.5 times that distance horizontally (rounded to 188 pixels). The bot checks for hero abilities 30 seconds after the first hero placement and returns home after the battle.</li>
         </ul>
 
         <div class="shot-grid two-up">

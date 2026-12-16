@@ -30,8 +30,14 @@ function Get-AhkFunctionBody([string] $name) {
 }
 
 $verifyEmulator = Get-AhkFunctionBody 'VerifyEmulator'
-if ($verifyEmulator -match 'WinExist\(') {
-    throw 'VerifyEmulator must not require the emulator Windows window during runtime.'
+foreach ($controller in @('ADBcoc_bot.ahk','ADBcoc_bot_click_visualizer.ahk')) {
+    $code = Get-Content -Raw (Join-Path $PSScriptRoot "..\$controller")
+    if (!$code.Contains('GooglePlayWindow.ShowPlayer(false)') -or
+        !$code.Contains('GooglePlayWindow.ShowPlayer(true)') -or
+        $code -match 'GooglePlayWindow\.(Require|CheckCommand)' -or
+        $code -notmatch '\^\+F3::') {
+        throw "$controller must offer player restoration without blocking ADB."
+    }
 }
 if ($verifyEmulator -notmatch 'IsClashForeground\(ready\.Serial\)') {
     throw 'VerifyEmulator must require Clash of Clans to be the foreground Android app.'
@@ -57,4 +63,4 @@ foreach ($pattern in $expectedHotkeys) {
     }
 }
 
-Write-Host 'PASS: runtime validation is independent of the emulator Windows window and retains the ADB Clash check.'
+Write-Host 'PASS: Google Play restoration is optional, with calibrated mapping and global hotkeys preserved.'

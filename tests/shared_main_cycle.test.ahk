@@ -4,7 +4,9 @@
 #Include "..\src\loot_ocr_logic.ahk"
 #Include "..\src\ADBcocbotrefactor_support.ahk"
 
+global BattleLoadDelay := 1500
 try {
+    CheckBuilderPriority()
     state := {collectorCount: 3, wallUpgradesEnabled: false, minGold: 500000, minElixir: 500000}
     manual := TraceOperations()
     ADBRefactorFlowAPI.RunMainCycle(manual, state)
@@ -13,9 +15,9 @@ try {
     Assert(bot.Calls.Pop() == "finish_main_cycle", "Only the bot adds cycle completion")
     Assert(Join(manual.Calls) == Join(bot.Calls), "Manual and automatic gameplay operation order must match exactly")
     expected := ["verify_emulator", "verify_calibration", "verify_main_calibration", "clear_tap",
-        "reset_main_viewport", "detect_village", "reset_main_viewport", "collect_resources",
+        "reset_main_viewport", "detect_village", "collect_resources",
         "check_resource_thresholds", "run_builder_upgrade", "run_wall_upgrades", "run_lab_upgrade",
-        "tap_main_attack", "tap_find_match", "verify_emulator", "verify_calibration", "verify_main_calibration",
+        "tap_main_attack", "tap_find_match",
         "tap_attack_start", "find_eligible_base", "attack_main_base", "return_main_home"]
     Assert(Join(manual.Calls) == Join(expected), "Shared cycle must preserve the working visualizer sequence")
     stopped := TraceOperations("tap_find_match")
@@ -75,4 +77,38 @@ Assert(condition, message) {
 }
 InitGDIPlus() {
     throw Error("Cycle test must not touch live graphics")
+}
+
+class BuilderSequence {
+    __New(counts) {
+        this.counts := counts
+        this.attempts := 0
+        this.refreshes := 0
+    }
+    Do(name, args*) {
+        switch name {
+            case "capture_fresh_frame": return {section:args[1]}
+            case "read_builders_from_frame":
+                return {valid:true,free:this.counts.RemoveAt(1),total:6,goblin:false}
+            case "read_resource_thresholds_from_frame":
+                this.refreshes++
+                return {gold:true,elixir:true,darkElixir:true}
+            case "open_builder_menu": this.attempts++
+            case "ocr_builder_suggestion": return {name:"Cannon"}
+        }
+        return true
+    }
+}
+
+CheckBuilderPriority() {
+    fullBars := {gold:true,elixir:true,darkElixir:true}
+    for scenario in [{counts:[4,3,2,1],jobs:3},{counts:[2,2],jobs:1},{counts:[1],jobs:0},{counts:[0],jobs:0}] {
+        sequence := BuilderSequence(scenario.counts)
+        ADBMainFlowSections(sequence).RunBuilderUpgrade(fullBars,true)
+        Assert(sequence.attempts == scenario.jobs, "Incorrect number of regular upgrades")
+        Assert(sequence.refreshes == scenario.jobs, "Recheck resources after every attempt")
+    }
+    sequence := BuilderSequence([3])
+    ADBMainFlowSections(sequence).RunBuilderUpgrade(fullBars,false)
+    Assert(sequence.attempts == 1 && !sequence.refreshes, "Keep previous behavior when walls are off")
 }

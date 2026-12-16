@@ -6,7 +6,30 @@ GetLiveMainCycleState() {
         timerEnabled: TimerDurationMs > 0}
 }
 
+; Keep cancellation latched until the interrupted AHK thread has unwound.
+; Manual calibration and connection tests outside a run stay usable.
+class BotRunGuard {
+    static Active := 0
+    static Cancelled := false
+
+    __New() {
+        if !BotRunGuard.Active
+            BotRunGuard.Cancelled := false
+        BotRunGuard.Active += 1
+    }
+
+    __Delete() {
+        BotRunGuard.Active -= 1
+    }
+
+    static Check() {
+        if this.Active && this.Cancelled
+            throw Error("Bot paused.")
+    }
+}
+
 RunADBProcess(command, timeoutSeconds := 24) {
+    BotRunGuard.Check()
     startup := Buffer(A_PtrSize == 8 ? 104 : 68, 0)
     NumPut("uint", startup.Size, startup)
     processInfo := Buffer(A_PtrSize * 2 + 8, 0)
@@ -28,12 +51,14 @@ RunADBProcess(command, timeoutSeconds := 24) {
                 break
             if (waitResult != 258)
                 throw Error("Could not wait for ADB process. Windows error " A_LastError ".")
-            if (A_TickCount >= deadline) {
+            cancelled := BotRunGuard.Active && BotRunGuard.Cancelled
+            if (cancelled || A_TickCount >= deadline) {
                 ; Only kill the process tree created by this call; never the shared ADB server.
                 RunWait('"' A_WinDir '\System32\taskkill.exe" /PID ' processId ' /T /F', A_ScriptDir, "Hide")
+                BotRunGuard.Check()
                 throw Error("ADB command timed out after " timeoutSeconds " seconds.")
             }
-            Sleep 50
+            Sleep 10
         }
         exitCode := 0
         if !DllCall("kernel32\GetExitCodeProcess", "ptr", processHandle, "uint*", &exitCode)
