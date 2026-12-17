@@ -255,18 +255,37 @@ class BattleScreen extends FramePixels {
 
     TreatState() {
         ; A common wooden board below both the toolbox and the delivered item.
-        ; Use the red lid and brass base so the number of stars/pins can vary.
-        h := this.h, x := this.w/2
-        if !this.Color(x, h*.65, "wood")
+        ; Ignore active villages or battles so stray table colors cannot false-trigger.
+        if this.InBattle() || this.Village() != "battle"
             return ""
-        if this.Color(x - h*.11, h*.40, "red") && this.Color(x + h*.10, h*.40, "red")
+        h := this.h, x := this.w / 2
+        woodTable := this.Color(x, h*.65, "wood")
+            && this.Color(x - h*.20, h*.60, "wood")
+            && this.Color(x + h*.20, h*.60, "wood")
+        wideWood := this.Color(x - h*.30, h*.75, "wood")
+            && this.Color(x + h*.30, h*.75, "wood")
+            && this.Color(x - h*.30, h*.88, "wood")
+            && this.Color(x + h*.30, h*.88, "wood")
+        pinStrip := this.Color(x - h*.10, h*.82, "pinStrip")
+            && this.Color(x + h*.10, h*.82, "pinStrip")
+        contBtn := this.Color(x - h*.10, h*.82, "green")
+            && this.Color(x + h*.10, h*.82, "green")
+            && this.Color(x - h*.10, h*.89, "green")
+            && this.Color(x + h*.10, h*.89, "green")
+        if ((this.Color(x, h*.65, "wood") || this.Color(x, h*.65, "gold"))
+            && this.Color(x - h*.11, h*.40, "red") && this.Color(x + h*.10, h*.40, "red")
             && this.Color(x - h*.07, h*.65, "gold") && this.Color(x, h*.65, "gold")
-            && this.Color(x - h*.10, h*.82, "pinStrip") && this.Color(x + h*.10, h*.82, "pinStrip")
+            && pinStrip)
+            || (wideWood && pinStrip && !contBtn)
             return "treat"
-        if this.Color(x - h*.20, h*.60, "wood") && this.Color(x + h*.20, h*.60, "wood")
-            && this.Color(x, h*.70, "black")
-            && this.Color(x - h*.10, h*.82, "green") && this.Color(x + h*.10, h*.82, "green")
-            && this.Color(x - h*.10, h*.89, "green") && this.Color(x + h*.10, h*.89, "green")
+        shadow := false
+        for yy in [0.69, 0.70, 0.71, 0.72] {
+            if this.Color(x, h * yy, "black") {
+                shadow := true
+                break
+            }
+        }
+        if (woodTable || wideWood) && shadow && contBtn
             return "continue"
         return ""
     }

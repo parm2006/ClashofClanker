@@ -53,8 +53,9 @@ HabumiParseInstallerResult(text) {
 
 HabumiBuildInstallerArgs(scriptPath, adbPath, serial, mode, localPath := "", cleanReinstall := false, force := false, logFile := "", resultFile := "") {
     local cmd := 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' scriptPath '"'
-        . ' -AdbPath "' adbPath '"'
-        . ' -Serial "' serial '"'
+    if (adbPath != "")
+        cmd .= ' -AdbPath "' adbPath '"'
+    cmd .= ' -Serial "' serial '"'
         . ' -Mode ' mode
     if (localPath != "")
         cmd .= ' -LocalPath "' localPath '"'
@@ -114,16 +115,20 @@ OpenHabumiClashInstaller(*) {
         HabumiInstallDialog := ""
     }
 
-    local dlg := Gui("+Owner" MyGui.Hwnd " -MaximizeBox -MinimizeBox", "Clash of Clans Installer (Habumi)")
+    local dlg := Gui("+Owner" MyGui.Hwnd " -MaximizeBox -MinimizeBox", "Habumi Emulator & Clash Installer")
     dlg.SetFont("s9.5", "Segoe UI")
-    dlg.Add("Text", "x16 y14 w420", "Install or update Clash of Clans inside Habumi over ADB without signing into Google Play Store.")
+    dlg.Add("Text", "x16 y14 w420", "Download Habumi (Windows 11 ARM64) and/or install & update Clash of Clans over ADB without signing into Google Play Store.")
     local chkClean := dlg.Add("Checkbox", "x16 y54 w420", "Uninstall existing Clash of Clans first (Clean Reinstall — link Supercell ID first!)")
 
-    local btnAuto := dlg.Add("Button", "x16 y90 w420 h36 Default", "Auto Install / Update Latest Clash of Clans (~850 MB XAPK)")
-    local btnLocal := dlg.Add("Button", "x16 y134 w420 h34", "Install from Local .xapk / .apks / .apk File...")
-    local btnAurora := dlg.Add("Button", "x16 y176 w420 h34", "Install Aurora Store (F-Droid Fallback)")
-    local btnCancel := dlg.Add("Button", "x316 y222 w120 h30", "Cancel")
+    local btnFull := dlg.Add("Button", "x16 y90 w420 h36 Default", "Full Setup: Install Habumi (ARM64) + Clash of Clans")
+    local btnHabumi := dlg.Add("Button", "x16 y132 w420 h34", "Install Habumi Emulator Only (Windows on ARM64)")
+    local btnAuto := dlg.Add("Button", "x16 y174 w420 h34", "Auto Install / Update Clash of Clans Only (~850 MB XAPK)")
+    local btnLocal := dlg.Add("Button", "x16 y216 w420 h34", "Install Clash from Local .xapk / .apks / .apk File...")
+    local btnAurora := dlg.Add("Button", "x16 y258 w420 h34", "Install Aurora Store (F-Droid Fallback)")
+    local btnCancel := dlg.Add("Button", "x316 y304 w120 h30", "Cancel")
 
+    btnFull.OnEvent("Click", (*) => HabumiOnSelectMode(dlg, chkClean.Value, "FullSetup"))
+    btnHabumi.OnEvent("Click", (*) => HabumiOnSelectMode(dlg, false, "InstallHabumi"))
     btnAuto.OnEvent("Click", (*) => HabumiOnSelectMode(dlg, chkClean.Value, "Auto"))
     btnLocal.OnEvent("Click", (*) => HabumiOnSelectMode(dlg, chkClean.Value, "Local"))
     btnAurora.OnEvent("Click", (*) => HabumiOnSelectMode(dlg, false, "Aurora"))
@@ -131,18 +136,32 @@ OpenHabumiClashInstaller(*) {
     dlg.OnEvent("Close", (*) => dlg.Destroy())
 
     HabumiInstallDialog := dlg
-    dlg.Show("w452 h268")
+    dlg.Show("w452 h348")
 }
 
 HabumiOnSelectMode(dlg, cleanReinstall, mode) {
     global HabumiInstallDialog
     local chosenLocal := ""
+    local forceFlag := false
+    if (mode == "FullSetup" || mode == "InstallHabumi") {
+        local arch := StrUpper(EnvGet("PROCESSOR_ARCHITECTURE") EnvGet("PROCESSOR_ARCHITEW6432"))
+        if !InStr(arch, "ARM64") {
+            local armResp := MsgBox(
+                "Habumi requires Windows 11 ARM64 (Snapdragon). This PC reports x86-64.`n`n"
+                . "Continue downloading/installing Habumi anyway?",
+                "Windows on ARM64 Required",
+                "YesNo Icon!")
+            if (armResp != "Yes")
+                return
+            forceFlag := true
+        }
+    }
     if (mode == "Local") {
         chosenLocal := FileSelect(1, A_ScriptDir, "Select Clash of Clans Package", "Android Packages (*.xapk; *.apks; *.apkm; *.apk; *.zip)")
         if (chosenLocal == "")
             return
     }
-    if cleanReinstall {
+    if cleanReinstall && (mode != "InstallHabumi" && mode != "Aurora") {
         local warn := MsgBox(
             "Clean Reinstall will UNINSTALL Clash of Clans first.`n`n"
             . "Make sure your village is backed up with Supercell ID or Google Play Games so progress is not lost.`n`nProceed?",
@@ -153,7 +172,7 @@ HabumiOnSelectMode(dlg, cleanReinstall, mode) {
     }
     try dlg.Destroy()
     HabumiInstallDialog := ""
-    HabumiStartClashInstall(mode, chosenLocal, cleanReinstall, false)
+    HabumiStartClashInstall(mode, chosenLocal, cleanReinstall, forceFlag)
 }
 
 HabumiStartClashInstall(mode, localPath := "", cleanReinstall := false, force := false) {
@@ -173,12 +192,22 @@ HabumiStartClashInstall(mode, localPath := "", cleanReinstall := false, force :=
     local serial := ""
     try {
         serial := GetSelectedADBSerial()
+    } catch as serialErr {
+        if IsObject(ADBStatusText)
+            ADBStatusText.Value := "Installer failed: " serialErr.Message
+        LogMessage("Clash installer aborted: " serialErr.Message)
+        return
+    }
+    try {
         adbPath := ResolveADBPath()
     } catch as adbErr {
-        if IsObject(ADBStatusText)
-            ADBStatusText.Value := "Installer failed: " adbErr.Message
-        LogMessage("Clash installer aborted: " adbErr.Message)
-        return
+        if (mode != "InstallHabumi" && mode != "FullSetup") {
+            if IsObject(ADBStatusText)
+                ADBStatusText.Value := "Installer failed: " adbErr.Message
+            LogMessage("Clash installer aborted: " adbErr.Message)
+            return
+        }
+        adbPath := ""
     }
 
     local tempDir := EnvGet("TEMP")

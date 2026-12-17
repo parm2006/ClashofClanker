@@ -85,6 +85,18 @@ try {
         "aurora mode args"
     )
 
+    fullArgs := HabumiBuildInstallerArgs(
+        "C:\App\habumi_clash_installer.ps1",
+        "",
+        "127.0.0.1:15555",
+        "FullSetup"
+    )
+    AssertEq(
+        fullArgs,
+        'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\App\habumi_clash_installer.ps1" -Serial "127.0.0.1:15555" -Mode FullSetup',
+        "full setup omits empty adb path"
+    )
+
     tail := HabumiTailLines("line1`nline2`nline3`nline4`nline5`n", 4)
     AssertEq(tail, "line2`nline3`nline4`nline5", "tail last 4 lines")
 

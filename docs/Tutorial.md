@@ -41,7 +41,7 @@ Use **[Google Play Games Developer Emulator](https://parm2006.github.io/ClashofC
 | --- | --- | --- | --- |
 | Recommended | [Google Play Games Developer Emulator](https://developer.android.com/games/playgames/emulator) | `localhost:6520` | Enable CPU virtualization / Hyper-V, install the Developer Emulator (not consumer Play Games), and approve ADB debugging. |
 | Recommended | [BlueStacks 5](https://www.bluestacks.com/) | `127.0.0.1:5555` | Enable **Android Debug Bridge (ADB)** in **Settings → Advanced**, click **Save changes**, and check the port shown. |
-| Fallback (ARM) | [Habumi](https://github.com/Goribesh/Habumi) | `127.0.0.1:15555` | Download Habumi, enable Windows Hypervisor Platform, install CoC, and select Habumi in **ADB** (includes crash watchdog). |
+| Fallback (ARM) | [Habumi](https://github.com/Goribesh/Habumi) | `127.0.0.1:15555` | Enable **Windows Hypervisor Platform**, then use **ADB → Habumi / CoC Setup** to download & verify Habumi + CoC automatically (includes crash watchdog). |
 
 ## Calibration
 
@@ -122,7 +122,7 @@ Open the **Update** tab inside Clash of Clanker and click **Update Now** (or **F
    Double-click **`ADBcoc_bot.ahk`** to run from source, or **`ADBcoc_bot_click_visualizer.ahk`** (with main bot closed) to inspect/test live taps and OCR regions.
 3. **Build binaries:**
    ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build_release.ps1 -Version "3.0.7"
+   powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build_release.ps1 -Version "3.0.8"
    powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build_installer_cpp.ps1 -RunTests -WriteChecksums
    ```
 
@@ -140,16 +140,18 @@ At exactly one free regular builder, the bot checks Gold and Elixir independentl
 
 At startup, every 15 minutes during a run, and on a flow error, the controller checks a fresh Android frame for the disconnect dialog. It locates Reload Game or Reconnect by OCR, taps the detected label, waits 10 seconds, and starts village detection again. Pausing cancels the restart. Recovery preserves the auto-stop timer.
 
-### Habumi: installing or updating Clash of Clans without Play Store
+### Habumi: installing the emulator and Clash of Clans without Play Store
 
-On Windows on ARM devices using **Habumi** (`127.0.0.1:15555`), signing into Google Play Store inside the emulated Android device can be unreliable when installing or updating Clash of Clans. Open the **ADB** tab, select **Habumi**, verify the serial, and click **Install / Update CoC**:
+On Windows 11 ARM64 devices using **Habumi** (`127.0.0.1:15555`), signing into Google Play Store inside the emulated Android device can be unreliable when installing or updating Clash of Clans. Open the **ADB** tab, select **Habumi**, and click **Habumi / CoC Setup**:
 
-- **Auto Install / Update Latest Clash of Clans:** Queries the latest Clash of Clans release for your device ABI, verifies Supercell’s signing certificate SHA-1 and package SHA-1 checksum, extracts split APKs safely, and installs via `adb install-multiple`. If an older Play Store install rejects an in-place update, make sure your village is linked to **Supercell ID**, confirm clean uninstall + reinstall when prompted, and the already-downloaded package is reused automatically.
-- **Install from Local `.xapk` / `.apks` / `.apk` File:** Sideloads any local Android APK or split bundle you downloaded manually.
+- **Full Setup: Install Habumi (ARM64) + Clash of Clans:** Downloads and SHA-256 verifies the official `Goribesh/Habumi` Windows ARM64 release (if not already installed), launches and waits for Android boot over ADB, then automatically downloads and sideloads verified Clash of Clans XAPK/split APKs.
+- **Install Habumi Emulator Only (Windows on ARM64):** Downloads, verifies via `SHA256SUMS.txt`, extracts, and boots Habumi on its own.
+- **Auto Install / Update Clash of Clans Only:** Queries the latest Clash of Clans release for your device ABI, verifies Supercell’s signing certificate SHA-1 and package SHA-1 checksum, extracts split APKs safely, and installs via `adb install-multiple`. If an older Play Store install rejects an in-place update, make sure your village is linked to **Supercell ID**, confirm clean uninstall + reinstall when prompted, and the already-downloaded package is reused automatically.
+- **Install Clash from Local `.xapk` / `.apks` / `.apk` File:** Sideloads any local Android APK or split bundle you downloaded manually.
 - **Install Aurora Store (F-Droid Fallback):** Installs the official F-Droid build of **Aurora Store** over ADB so you can browse or update apps directly inside Habumi without Google Play Store login.
 
 From a terminal in the installed app directory, you can also run the standalone helper directly:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File bin\habumi_clash_installer.ps1 -AdbPath "<path-to-habumi>\adb.exe" -Serial 127.0.0.1:15555 -Mode Auto
+powershell -NoProfile -ExecutionPolicy Bypass -File bin\habumi_clash_installer.ps1 -Serial 127.0.0.1:15555 -Mode FullSetup
 ```

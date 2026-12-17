@@ -70,11 +70,69 @@ try {
     NumPut("uint", 0xFF3311AA, pixels, 16 + 4 * 5)
     raw := BattleScreen(pixels, 4, 2, 16)
     Assert(raw.Pixel(1, 1) == 0xAA1133, "Raw Android RGBA conversion")
-    FileAppend("PASS: main deployment, shifted spells, timers, rewards, speed and results.`n", "*")
+
+    ; TreatState pixel matrix checks (200x100 virtual frame): Continue, Treat chest/box, and Main Village false-positive guard
+    tw := 200, th := 100
+    contBuf := MakeTreatBuffer(tw, th, "continue", false)
+    Assert(BattleScreen(contBuf, tw, th, 16).TreatState() == "continue", "Must detect Treat Continue screen")
+    boxBuf := MakeTreatBuffer(tw, th, "treat_box", false)
+    Assert(BattleScreen(boxBuf, tw, th, 16).TreatState() == "treat", "Must detect Red Treat Box screen")
+    chestBuf := MakeTreatBuffer(tw, th, "treat_chest", false)
+    Assert(BattleScreen(chestBuf, tw, th, 16).TreatState() == "treat", "Must detect Star Bonus Chest screen")
+    homeBuf := MakeTreatBuffer(tw, th, "continue", true)
+    Assert(BattleScreen(homeBuf, tw, th, 16).TreatState() == "", "Must never false-trigger TreatState on Main Village")
+
+    FileAppend("PASS: main deployment, shifted spells, timers, rewards, speed, treat/continue states and results.`n", "*")
     ExitApp 0
 } catch as testError {
     FileAppend("FAIL: " testError.Message " at " testError.Line "`n", "*")
     ExitApp 1
+}
+
+SetRawRGBA(buf, w, h, x, y, r, g, b) {
+    x := Round(x), y := Round(y)
+    if (x < 0 || y < 0 || x >= w || y >= h)
+        return
+    val := 0xFF000000 | (b << 16) | (g << 8) | r
+    NumPut("uint", val, buf, 16 + (y * w + x) * 4)
+}
+
+MakeTreatBuffer(w, h, kind, withMainVillageHud := false) {
+    buf := Buffer(16 + w * h * 4, 0)
+    x := w / 2
+    if (kind == "continue" || kind == "treat_box") {
+        SetRawRGBA(buf, w, h, x, h * 0.65, 167, 119, 39)
+        SetRawRGBA(buf, w, h, x - h * 0.20, h * 0.60, 183, 135, 53)
+        SetRawRGBA(buf, w, h, x + h * 0.20, h * 0.60, 182, 133, 49)
+    }
+    if (kind == "continue") {
+        SetRawRGBA(buf, w, h, x, h * 0.70, 63, 38, 1)
+        for pt in [[x - h * 0.10, h * 0.82], [x + h * 0.10, h * 0.82], [x - h * 0.10, h * 0.89], [x + h * 0.10, h * 0.89]]
+            SetRawRGBA(buf, w, h, pt[1], pt[2], 139, 212, 58)
+    } else if (kind == "treat_box") {
+        SetRawRGBA(buf, w, h, x - h * 0.11, h * 0.40, 200, 40, 40)
+        SetRawRGBA(buf, w, h, x + h * 0.10, h * 0.40, 200, 40, 40)
+        SetRawRGBA(buf, w, h, x - h * 0.07, h * 0.65, 220, 180, 50)
+        SetRawRGBA(buf, w, h, x, h * 0.65, 220, 180, 50)
+        SetRawRGBA(buf, w, h, x - h * 0.10, h * 0.82, 90, 65, 45)
+        SetRawRGBA(buf, w, h, x + h * 0.10, h * 0.82, 90, 65, 45)
+    } else if (kind == "treat_chest") {
+        for pt in [[x - h * 0.30, h * 0.75], [x + h * 0.30, h * 0.75], [x - h * 0.30, h * 0.88], [x + h * 0.30, h * 0.88]]
+            SetRawRGBA(buf, w, h, pt[1], pt[2], 165, 110, 40)
+        SetRawRGBA(buf, w, h, x - h * 0.10, h * 0.82, 90, 65, 45)
+        SetRawRGBA(buf, w, h, x + h * 0.10, h * 0.82, 90, 65, 45)
+    }
+    if withMainVillageHud {
+        SetRawRGBA(buf, w, h, h * 0.033, h * 0.922, 230, 180, 50)
+        SetRawRGBA(buf, w, h, h * 0.16, h * 0.922, 230, 180, 50)
+        for inset in [0.030, 0.037, 0.044] {
+            for dy in [-0.006, 0, 0.006] {
+                SetRawRGBA(buf, w, h, w - h * inset, h * (0.160 + dy), 70, 50, 90)
+                SetRawRGBA(buf, w, h, w - h * inset, h * (0.216 + dy), 80, 200, 70)
+            }
+        }
+    }
+    return buf
 }
 
 class TestMonitor extends MainBattleMonitor {

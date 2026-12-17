@@ -181,7 +181,29 @@ try {
 Assert-True (Test-IncompatibleInstallOutput 'adb: failed to install ... Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Signatures do not match]') 'Must detect INSTALL_FAILED_UPDATE_INCOMPATIBLE'
 Assert-True (-not (Test-IncompatibleInstallOutput 'Success')) 'Must not flag Success as incompatible'
 
-# 5. Controller & packaging integration contracts
+# 5. Habumi emulator release asset selector & SHA256SUMS parser
+$fakeReleases = @(
+    [PSCustomObject]@{
+        tag_name = '0.3.0-rc.3'
+        assets   = @(
+            [PSCustomObject]@{ name = 'Habumi-0.3.0-rc.3-corresponding-source.zip'; size = 405222411; browser_download_url = 'https://github.com/Goribesh/Habumi/releases/download/0.3.0-rc.3/Habumi-0.3.0-rc.3-corresponding-source.zip' },
+            [PSCustomObject]@{ name = 'Habumi-0.3.0-rc.3.zip'; size = 134113213; browser_download_url = 'https://github.com/Goribesh/Habumi/releases/download/0.3.0-rc.3/Habumi-0.3.0-rc.3.zip' },
+            [PSCustomObject]@{ name = 'SHA256SUMS.txt'; size = 199; browser_download_url = 'https://github.com/Goribesh/Habumi/releases/download/0.3.0-rc.3/SHA256SUMS.txt' }
+        )
+    }
+)
+$habAssets = Select-HabumiReleaseAssets -Releases $fakeReleases
+Assert-True ($habAssets.Tag -eq '0.3.0-rc.3') 'Expected latest Habumi release tag'
+Assert-True ($habAssets.ZipName -eq 'Habumi-0.3.0-rc.3.zip') 'Must ignore corresponding-source zip and pick Habumi binary zip'
+
+$goodHash = ('a' * 64)
+$sumsText = "$goodHash  Habumi-0.3.0-rc.3.zip`n" + ('b' * 64) + "  Habumi-0.3.0-rc.3-corresponding-source.zip`n"
+Assert-True ((Parse-HabumiSha256Sums -Content $sumsText -FileName 'Habumi-0.3.0-rc.3.zip') -eq $goodHash) 'Expected exact SHA-256 hash match for Habumi zip'
+$missingSumThrown = $false
+try { $null = Parse-HabumiSha256Sums -Content $sumsText -FileName 'Missing.zip' } catch { $missingSumThrown = $true }
+Assert-True $missingSumThrown 'Missing file in SHA256SUMS.txt must throw'
+
+# 6. Controller & packaging integration contracts
 foreach ($rel in @('ADBcoc_bot.ahk', 'ADBcoc_bot_click_visualizer.ahk')) {
     $src = Get-Content -Raw -LiteralPath (Join-Path $RepoRoot $rel)
     Assert-True ($src -match 'install\(\?:-\|\?-multiple\)\?' -or $src -match 'install\(\?:-multiple\)\?') "$rel must allow 300s timeout for install-multiple"
@@ -192,8 +214,10 @@ foreach ($rel in @('ADBcoc_bot.ahk', 'ADBcoc_bot_click_visualizer.ahk')) {
 $mainBot = Get-Content -Raw -LiteralPath (Join-Path $RepoRoot 'ADBcoc_bot.ahk')
 Assert-True ($mainBot -match '#include "src/habumi_clash_installer\.ahk"') 'ADBcoc_bot.ahk must include src/habumi_clash_installer.ahk'
 Assert-True ($mainBot -match 'OpenHabumiClashInstaller') 'ADBcoc_bot.ahk must wire OpenHabumiClashInstaller on the ADB tab'
+$ahkInstallerSrc = Get-Content -Raw -LiteralPath (Join-Path $RepoRoot 'src\habumi_clash_installer.ahk')
+Assert-True ($ahkInstallerSrc -match 'FullSetup' -and $ahkInstallerSrc -match 'InstallHabumi') 'src/habumi_clash_installer.ahk must expose FullSetup and InstallHabumi modes'
 
 $buildScript = Get-Content -Raw -LiteralPath (Join-Path $RepoRoot 'packaging\build_release.ps1')
 Assert-True ($buildScript -match 'habumi_clash_installer\.ps1') 'build_release.ps1 must bundle habumi_clash_installer.ps1 into bin/'
 
-Write-Host 'PASS: Habumi Clash installer protobuf parser, cert/URL checks, XAPK Zip-Slip/ABI filtering, and runtime contracts verified.'
+Write-Host 'PASS: Habumi Clash installer protobuf parser, cert/URL checks, Habumi release verification, XAPK Zip-Slip/ABI filtering, and runtime contracts verified.'

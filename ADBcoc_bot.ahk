@@ -1,7 +1,7 @@
 #Requires AutoHotkey v2.0
 ;@Ahk2Exe-SetName Clash of Clanker
 ;@Ahk2Exe-SetDescription Clash of Clanker — Background ADB Clash of Clans Bot
-;@Ahk2Exe-SetVersion 3.0.7.0
+;@Ahk2Exe-SetVersion 3.0.8.0
 ;@Ahk2Exe-SetCompanyName parm2006
 ;@Ahk2Exe-SetCopyright Copyright (C) parm2006 (GNU GPL v3)
 ;@Ahk2Exe-SetOrigFilename ClashOfClanker.exe
@@ -40,7 +40,7 @@ SetTitleMatchMode 2
 ; ==============================================================================
 ; CONFIGURATION VARIABLES (GLOBAL DEFAULTS)
 ; ==============================================================================
-global BOT_VERSION := "3.0.7"
+global BOT_VERSION := "3.0.8"
 global TargetWindowTitle := "Clash of Clans"
 global ButtonDelta := 5
 global DeployDelta := 15
@@ -344,11 +344,11 @@ FindTargetWindow(preferredTitle := "") {
 IsSelectedEmulatorOpen() {
     global ADBProvider, GPGDE_PROVIDER, BLUESTACKS_PROVIDER, HABUMI_PROVIDER, HabumiWatchdog
     if (ADBProvider == GPGDE_PROVIDER)
-        return GooglePlayWindow.Find() != 0
+        return ProcessExist("crosvm.exe") != 0
     if (ADBProvider == BLUESTACKS_PROVIDER)
-        return ProcessExist("HD-Player.exe") != 0 || WinExist("BlueStacks App Player") != 0
+        return ProcessExist("HD-Player.exe") != 0
     if (ADBProvider == HABUMI_PROVIDER || ADBProvider == "Habuki")
-        return HabumiWatchdog.booting || HabumiAndroidAlive() || ProcessExist("Habumi.exe") != 0 || ProcessExist("qemu-nostro.exe") != 0
+        return HabumiWatchdog.enabled || HabumiWatchdog.booting || ProcessExist("Habumi.exe") != 0 || ProcessExist("qemu-nostro.exe") != 0
     return FindTargetWindow() != 0
 }
 
@@ -1816,14 +1816,14 @@ CreateGUI() {
     EditBlueStacksSerial := ThemedAddTabCtrl(5, MyGui.Add("Edit", "x144 y223 w290 h24 Background" THEMED_CLR_INPUT_BG " c" THEMED_CLR_INK, currentSerial))
 
     ThemedAddActionButton(MyGui, 5, 30, 264, 192, 46, "TEST CONNECTION", "Verify ADB", "amber", true, TestADBConnection, THEMED_CLR_CARD_FILL)
-    HabumiInstallBtn := ThemedAddActionButton(MyGui, 5, 234, 264, 200, 46, "INSTALL / UPDATE COC", "Habumi sideload", "blue", true, OpenHabumiClashInstaller, THEMED_CLR_CARD_FILL)
+    HabumiInstallBtn := ThemedAddActionButton(MyGui, 5, 234, 264, 200, 46, "HABUMI / COC SETUP", "Install Habumi & CoC", "blue", true, OpenHabumiClashInstaller, THEMED_CLR_CARD_FILL)
 
     ThemedAddCard(MyGui, 5, 16, 358, 432, 152, "CONNECTION STATUS")
     ADBStatusText := ThemedAddTabCtrl(5, MyGui.Add("Text", "x28 y386 w408 h110 +Border +Wrap Background" THEMED_CLR_LOG_BG " c" THEMED_CLR_LOG_FG, "Not tested.`n• Google Play Games Dev Emulator: localhost:6520 (recommended)`n• BlueStacks: 127.0.0.1:5555 (recommended)`n• Habumi: 127.0.0.1:15555 (fallback; auto crash watchdog)"))
     ADBStatusText.SetFont("s8.5", THEMED_FONT_MONO)
 
     ThemedAddCard(MyGui, 5, 16, 522, 432, 72, "EMULATOR PRIORITY")
-    ThemedAddTabText(MyGui, 5, 30, 550, 404, 34, "Runs in the background once calibrated. Use Install / Update CoC to sideload or update Clash on Habumi without Play Store.", "c" THEMED_CLR_MUTED " Background" THEMED_CLR_CARD, "s9")
+    ThemedAddTabText(MyGui, 5, 30, 550, 404, 34, "Runs in the background once calibrated. Use Habumi / CoC Setup to install Habumi on ARM64 and sideload or update Clash without Play Store.", "c" THEMED_CLR_MUTED " Background" THEMED_CLR_CARD, "s9")
 
     ; --- TAB 6: Update ---
     AddUpdateTabControls(MyGui, 6)
@@ -3233,12 +3233,14 @@ class LiveADBFlowPrimitives {
     }
 
     VerifyCalibration() {
-        global IsStarting
+        global IsStarting, IsRunning, IsBBRunning
         viewportState := ValidateADBViewportRuntime()
         if !viewportState.Ok
             throw Error(viewportState.Message)
         if IsStarting
             InactivityRecovery.Probe(true)
+        if (IsStarting || IsRunning || IsBBRunning)
+            ClearLiveTreatBoxIfPresent(IsStarting ? "startup" : "home")
         return true
     }
 
@@ -3444,6 +3446,8 @@ class LiveADBFlowPrimitives {
             "Session completed attacks: " SessionCompletedAttacks
                 " (latest: " village ")."
         )
+        if SafeSleep(1200)
+            ClearLiveTreatBoxIfPresent("post_attack")
         return SessionCompletedAttacks
     }
 
@@ -3942,6 +3946,41 @@ FlowClearTap() {
     viewport := GetADBClientViewportRect()
     return RunADBTapAt(viewport.x + viewport.width - viewport.height * .074,
         viewport.y + viewport.height * .373, 80)
+}
+
+ClearLiveTreatBoxIfPresent(stageLabel := "") {
+    global ReturnHomeClickX, ReturnHomeClickY, IsRunning, IsBBRunning, IsStarting
+    clearedAny := false
+    Loop 4 {
+        if BotRunGuard.Cancelled || BotRunGuard.ReloadRequested || !(IsRunning || IsBBRunning || IsStarting)
+            return clearedAny
+        screen := ""
+        try screen := BattleScreen.Capture()
+        catch
+            return clearedAny
+        if !IsObject(screen)
+            return clearedAny
+        treatState := screen.TreatState()
+        if (treatState == "")
+            return clearedAny
+        clearedAny := true
+        if (treatState == "treat") {
+            LogMessage("Treat/chest screen detected (" stageLabel "): tapping Return Home 5 times.")
+            Loop 5 {
+                BotRunGuard.Check()
+                RunADBTapAt(ReturnHomeClickX, ReturnHomeClickY, 200)
+                if !SafeSleep(550)
+                    return clearedAny
+            }
+        } else {
+            LogMessage("Treat Continue screen detected (" stageLabel "): tapping Return Home / Continue.")
+            BotRunGuard.Check()
+            RunADBTapAt(ReturnHomeClickX, ReturnHomeClickY, 200)
+        }
+        if !SafeSleep(900)
+            return clearedAny
+    }
+    return clearedAny
 }
 
 SafeSleep(ms) {

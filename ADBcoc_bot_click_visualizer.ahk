@@ -338,11 +338,11 @@ FindTargetWindow(preferredTitle := "") {
 IsSelectedEmulatorOpen() {
     global ADBProvider, GPGDE_PROVIDER, BLUESTACKS_PROVIDER, HABUMI_PROVIDER, HabumiWatchdog
     if (ADBProvider == GPGDE_PROVIDER)
-        return GooglePlayWindow.Find() != 0
+        return ProcessExist("crosvm.exe") != 0
     if (ADBProvider == BLUESTACKS_PROVIDER)
-        return ProcessExist("HD-Player.exe") != 0 || WinExist("BlueStacks App Player") != 0
+        return ProcessExist("HD-Player.exe") != 0
     if (ADBProvider == HABUMI_PROVIDER || ADBProvider == "Habuki")
-        return HabumiWatchdog.booting || HabumiAndroidAlive() || ProcessExist("Habumi.exe") != 0 || ProcessExist("qemu-nostro.exe") != 0
+        return HabumiWatchdog.enabled || HabumiWatchdog.booting || ProcessExist("Habumi.exe") != 0 || ProcessExist("qemu-nostro.exe") != 0
     return FindTargetWindow() != 0
 }
 
@@ -3659,12 +3659,14 @@ class LiveADBFlowPrimitives {
     }
 
     VerifyCalibration() {
-        global IsStarting
+        global IsStarting, IsRunning, IsBBRunning
         viewportState := ValidateADBViewportRuntime()
         if !viewportState.Ok
             throw Error(viewportState.Message)
         if IsStarting
             InactivityRecovery.Probe(true)
+        if (IsStarting || IsRunning || IsBBRunning)
+            ClearLiveTreatBoxIfPresent(IsStarting ? "startup" : "home")
         return true
     }
 
@@ -3870,6 +3872,8 @@ class LiveADBFlowPrimitives {
             "Session completed attacks: " SessionCompletedAttacks
                 " (latest: " village ")."
         )
+        if SafeSleep(1200)
+            ClearLiveTreatBoxIfPresent("post_attack")
         return SessionCompletedAttacks
     }
 
@@ -4369,6 +4373,41 @@ FlowClearTap() {
     viewport := GetADBClientViewportRect()
     return RunADBTapAt(viewport.x + viewport.width - viewport.height * .074,
         viewport.y + viewport.height * .373, 80)
+}
+
+ClearLiveTreatBoxIfPresent(stageLabel := "") {
+    global ReturnHomeClickX, ReturnHomeClickY, IsRunning, IsBBRunning, IsStarting
+    clearedAny := false
+    Loop 4 {
+        if BotRunGuard.Cancelled || BotRunGuard.ReloadRequested || !(IsRunning || IsBBRunning || IsStarting)
+            return clearedAny
+        screen := ""
+        try screen := BattleScreen.Capture()
+        catch
+            return clearedAny
+        if !IsObject(screen)
+            return clearedAny
+        treatState := screen.TreatState()
+        if (treatState == "")
+            return clearedAny
+        clearedAny := true
+        if (treatState == "treat") {
+            LogMessage("Treat/chest screen detected (" stageLabel "): tapping Return Home 5 times.")
+            Loop 5 {
+                BotRunGuard.Check()
+                RunADBTapAt(ReturnHomeClickX, ReturnHomeClickY, 200)
+                if !SafeSleep(550)
+                    return clearedAny
+            }
+        } else {
+            LogMessage("Treat Continue screen detected (" stageLabel "): tapping Return Home / Continue.")
+            BotRunGuard.Check()
+            RunADBTapAt(ReturnHomeClickX, ReturnHomeClickY, 200)
+        }
+        if !SafeSleep(900)
+            return clearedAny
+    }
+    return clearedAny
 }
 
 SafeSleep(ms) {

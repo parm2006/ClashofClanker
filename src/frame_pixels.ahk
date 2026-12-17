@@ -44,7 +44,7 @@ class FramePixels {
             case "white": return Min(r, g, b) > 185
             case "black": return Max(r, g, b) < 100
             case "pinStrip": return r < 120 && g < 90 && b < 65 && r > g && g > b
-            case "wood": return r > 75 && r > g * 1.35 && g > b
+            case "wood": return r > 75 && r > g * 1.25 && g > b && r > b + 45
         }
     }
 

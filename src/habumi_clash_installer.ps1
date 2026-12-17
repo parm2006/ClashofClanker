@@ -1,9 +1,10 @@
 param(
     [string]$AdbPath = '',
     [string]$Serial = '127.0.0.1:15555',
-    [ValidateSet('Auto', 'Local', 'Aurora')]
+    [ValidateSet('Auto', 'Local', 'Aurora', 'InstallHabumi', 'FullSetup')]
     [string]$Mode = 'Auto',
     [string]$LocalPath = '',
+    [string]$HabumiInstallDir = '',
     [switch]$CleanReinstall,
     [switch]$Force,
     [switch]$SkipLaunch,
@@ -18,6 +19,7 @@ $script:PackageName = 'com.supercell.clashofclans'
 $script:ExpectedSupercellCertSha1 = '456120d30cda8720255b60d0324c7d154307f525'
 $script:PureApkApiBase = 'https://api.pureapk.com/m/v3/cms/app_version'
 $script:AuroraFDroidApi = 'https://f-droid.org/api/v1/packages/com.aurora.store'
+$script:HabumiReleasesApi = 'https://api.github.com/repos/Goribesh/Habumi/releases?per_page=10'
 $script:CacheDir = Join-Path $env:TEMP 'ClashOfClanker_CoC_Cache'
 $script:InstallerLogFile = $LogFile
 $script:InstallerResultFile = $ResultFile
@@ -258,7 +260,8 @@ function Parse-PureApkLatestRelease {
 function Expand-AndroidArchiveSafe {
     param(
         [string]$ArchivePath,
-        [string]$DestinationDir
+        [string]$DestinationDir,
+        [switch]$AllFiles
     )
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     if (Test-Path -LiteralPath $DestinationDir) {
@@ -274,7 +277,7 @@ function Expand-AndroidArchiveSafe {
                 continue
             }
             $normName = $entry.FullName -replace '\\', '/'
-            if ($normName -notmatch '(?i)\.apk$' -and $normName -ine 'manifest.json' -and $normName -notmatch '(?i)^Android/obb/.*\.obb$') {
+            if (-not $AllFiles -and $normName -notmatch '(?i)\.apk$' -and $normName -ine 'manifest.json' -and $normName -notmatch '(?i)^Android/obb/.*\.obb$') {
                 continue
             }
             $targetPath = [System.IO.Path]::GetFullPath((Join-Path $DestinationDir $entry.FullName))
@@ -621,6 +624,316 @@ function Install-AndroidPackage {
     }
 }
 
+function Select-HabumiReleaseAssets {
+    param([object[]]$Releases)
+    if ($null -eq $Releases -or $Releases.Count -eq 0) {
+        throw 'No releases were returned from GitHub for Goribesh/Habumi.'
+    }
+    foreach ($rel in $Releases) {
+        if ($null -eq $rel -or $null -eq $rel.assets) { continue }
+        $zipAsset = $rel.assets | Where-Object {
+            $_.name -match '^Habumi-[^/\\]+\.zip$' -and $_.name -notmatch 'corresponding-source'
+        } | Select-Object -First 1
+        $sumAsset = $rel.assets | Where-Object {
+            $_.name -ieq 'SHA256SUMS.txt'
+        } | Select-Object -First 1
+        if ($zipAsset -and $sumAsset) {
+            $zipUrl = "$($zipAsset.browser_download_url)"
+            $sumsUrl = "$($sumAsset.browser_download_url)"
+            if ($zipUrl -notmatch '^https://github\.com/Goribesh/Habumi/releases/download/' -or
+                $sumsUrl -notmatch '^https://github\.com/Goribesh/Habumi/releases/download/') {
+                throw "Rejected unexpected Habumi download URL: $zipUrl"
+            }
+            return [PSCustomObject]@{
+                Tag     = "$($rel.tag_name)"
+                ZipName = "$($zipAsset.name)"
+                ZipUrl  = $zipUrl
+                ZipSize = [int64]$zipAsset.size
+                SumsUrl = $sumsUrl
+            }
+        }
+    }
+    throw 'No Goribesh/Habumi release containing both Habumi-*.zip and SHA256SUMS.txt was found.'
+}
+
+function Parse-HabumiSha256Sums {
+    param(
+        [string]$Content,
+        [string]$FileName
+    )
+    if ([string]::IsNullOrWhiteSpace($Content)) {
+        throw 'Habumi SHA256SUMS.txt was empty.'
+    }
+    foreach ($line in ($Content -split "`r?`n")) {
+        $trimmed = $line.Trim()
+        if ($trimmed -match '^([0-9a-fA-F]{64})\s+\*?(.+)$') {
+            $hash = $Matches[1].ToLowerInvariant()
+            $entryName = $Matches[2].Trim()
+            $leaf = [System.IO.Path]::GetFileName($entryName)
+            if ($entryName -ieq $FileName -or $leaf -ieq $FileName) {
+                return $hash
+            }
+        }
+    }
+    throw "Habumi SHA256SUMS.txt does not contain a checksum for '$FileName'."
+}
+
+function Find-HabumiLauncherInDir {
+    param([string]$RootDir)
+    if (-not $RootDir -or -not (Test-Path -LiteralPath $RootDir -PathType Container)) {
+        return ''
+    }
+    $topExe = Join-Path $RootDir 'Habumi.exe'
+    if (Test-Path -LiteralPath $topExe -PathType Leaf) {
+        return $topExe
+    }
+    $subMatch = Get-ChildItem -LiteralPath $RootDir -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+        $cand = Join-Path $_.FullName 'Habumi.exe'
+        if (Test-Path -LiteralPath $cand -PathType Leaf) { $cand }
+    } | Select-Object -First 1
+    if ($subMatch) { return $subMatch }
+    return ''
+}
+
+function Resolve-HabumiExistingExe {
+    param([string]$PreferredDir = '')
+    $userHome = if ($env:USERPROFILE) { $env:USERPROFILE } else { [Environment]::GetFolderPath('UserProfile') }
+    $candidates = New-Object System.Collections.Generic.List[string]
+    if ($PreferredDir) { $candidates.Add($PreferredDir) }
+    try {
+        foreach ($proc in (Get-CimInstance Win32_Process -Filter "Name='Habumi.exe'" -ErrorAction SilentlyContinue)) {
+            if ($proc.ExecutablePath) {
+                $dir = Split-Path -Parent $proc.ExecutablePath
+                if ($dir -match '[\\/]runtime-package[\\/]runtime[\\/]bin$') {
+                    $candidates.Add((Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $dir))))
+                } else {
+                    $candidates.Add($dir)
+                }
+            }
+        }
+    } catch {}
+    $candidates.Add((Join-Path $userHome 'Habumi'))
+    foreach ($root in @($userHome, (Join-Path $userHome 'Downloads'), (Join-Path $userHome 'Desktop'), $env:LOCALAPPDATA)) {
+        if ($root -and (Test-Path -LiteralPath $root -PathType Container)) {
+            foreach ($dir in (Get-ChildItem -LiteralPath $root -Directory -Filter 'Habumi*' -ErrorAction SilentlyContinue)) {
+                $candidates.Add($dir.FullName)
+            }
+        }
+    }
+    foreach ($candDir in $candidates) {
+        $found = Find-HabumiLauncherInDir -RootDir $candDir
+        if ($found) { return $found }
+    }
+    return ''
+}
+
+function Find-HabumiAdbExe {
+    param(
+        [string]$HabumiRoot,
+        [string]$FallbackAdbPath = ''
+    )
+    foreach ($rel in @('runtime-package\runtime\bin\adb.exe', 'runtime\bin\adb.exe', 'adb.exe')) {
+        $p = Join-Path $HabumiRoot $rel
+        if (Test-Path -LiteralPath $p -PathType Leaf) {
+            return $p
+        }
+    }
+    if ($FallbackAdbPath -and (Test-Path -LiteralPath $FallbackAdbPath -PathType Leaf)) {
+        return $FallbackAdbPath
+    }
+    return ''
+}
+
+function Install-HabumiEmulator {
+    param(
+        [string]$CurlExe,
+        [string]$PreferredDir,
+        [string]$FallbackAdbPath,
+        [string]$DeviceSerial,
+        [switch]$ForceReinstall
+    )
+    $arch = "$($env:PROCESSOR_ARCHITECTURE)$($env:PROCESSOR_ARCHITEW6432)"
+    if ($arch -notmatch 'ARM64' -and -not $ForceReinstall) {
+        throw 'Habumi requires Windows 11 ARM64 (Snapdragon with Qualcomm Vulkan). On x64 PCs use Google Play Games Developer Emulator or BlueStacks 5.'
+    }
+
+    $habumiExe = if (-not $ForceReinstall) { Resolve-HabumiExistingExe -PreferredDir $PreferredDir } else { '' }
+    $tagLabel = 'existing'
+
+    if (-not $habumiExe) {
+        $relFile = Join-Path $script:CacheDir ("habumi_releases_" + [System.Diagnostics.Process]::GetCurrentProcess().Id + ".json")
+        Write-InstallerLog 'Querying latest Goribesh/Habumi Windows ARM64 release...'
+        Invoke-CurlDownload -CurlExe $CurlExe -Url $script:HabumiReleasesApi -OutFile $relFile -Headers @(
+            'Accept: application/vnd.github+json',
+            'User-Agent: ClashOfClanker-Installer'
+        ) -ProgressLabel 'Fetching Habumi releases'
+        $releasesJson = Get-Content -LiteralPath $relFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        Remove-Item -LiteralPath $relFile -Force -ErrorAction SilentlyContinue
+        if ($releasesJson -isnot [System.Array]) { $releasesJson = @($releasesJson) }
+
+        $assets = Select-HabumiReleaseAssets -Releases $releasesJson
+        $tagLabel = $assets.Tag
+        Write-InstallerLog "Found Habumi $($assets.Tag) ($($assets.ZipName), $([Math]::Round($assets.ZipSize / 1MB, 1)) MB)."
+
+        $sumsFile = Join-Path $script:CacheDir "Habumi_$($assets.Tag)_SHA256SUMS.txt"
+        Invoke-CurlDownload -CurlExe $CurlExe -Url $assets.SumsUrl -OutFile $sumsFile -Headers @('User-Agent: ClashOfClanker-Installer') -ProgressLabel 'Downloading Habumi SHA256SUMS'
+        $expectedSha256 = Parse-HabumiSha256Sums -Content (Get-Content -LiteralPath $sumsFile -Raw -Encoding UTF8) -FileName $assets.ZipName
+        Remove-Item -LiteralPath $sumsFile -Force -ErrorAction SilentlyContinue
+
+        $zipPath = Join-Path $script:CacheDir $assets.ZipName
+        $needZip = $true
+        if (Test-Path -LiteralPath $zipPath -PathType Leaf) {
+            $curHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zipPath).Hash.ToLowerInvariant()
+            if ($curHash -eq $expectedSha256) {
+                $needZip = $false
+                Write-InstallerLog 'Cached Habumi ZIP SHA-256 verified; reusing archive.'
+            } else {
+                Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
+            }
+        }
+        if ($needZip) {
+            Write-InstallerLog "Downloading $($assets.ZipName)..."
+            Invoke-CurlDownload -CurlExe $CurlExe -Url $assets.ZipUrl -OutFile $zipPath -ExpectedSize $assets.ZipSize -Headers @('User-Agent: ClashOfClanker-Installer') -ProgressLabel 'Downloading Habumi'
+            Write-InstallerLog 'Verifying Habumi SHA-256 checksum...'
+            $actualHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zipPath).Hash.ToLowerInvariant()
+            if ($actualHash -ne $expectedSha256) {
+                Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
+                throw "Habumi SHA-256 mismatch (expected $expectedSha256, got $actualHash)."
+            }
+            Write-InstallerLog 'Habumi SHA-256 verified.'
+        }
+
+        $userHome = if ($env:USERPROFILE) { $env:USERPROFILE } else { [Environment]::GetFolderPath('UserProfile') }
+        $targetDir = if ($PreferredDir) { $PreferredDir } else { Join-Path $userHome 'Habumi' }
+        Write-InstallerLog "Extracting Habumi to $targetDir..."
+        Expand-AndroidArchiveSafe -ArchivePath $zipPath -DestinationDir $targetDir -AllFiles
+        $habumiExe = Find-HabumiLauncherInDir -RootDir $targetDir
+        if (-not $habumiExe) {
+            throw "Extracted Habumi archive did not contain Habumi.exe inside $targetDir."
+        }
+    } else {
+        Write-InstallerLog "Using existing Habumi installation: $habumiExe"
+    }
+
+    $habumiRoot = Split-Path -Parent $habumiExe
+    $running = @(Get-Process -Name 'Habumi', 'qemu-nostro' -ErrorAction SilentlyContinue)
+    if ($running.Count -eq 0) {
+        Write-InstallerLog "Launching Habumi ($habumiExe). First-run Android image download can take several minutes..."
+        Start-Process -FilePath $habumiExe -WorkingDirectory $habumiRoot | Out-Null
+    } else {
+        Write-InstallerLog 'Habumi is already running; waiting for Android ADB readiness...'
+    }
+
+    $adbExe = Find-HabumiAdbExe -HabumiRoot $habumiRoot -FallbackAdbPath $FallbackAdbPath
+    $deadline = [DateTime]::UtcNow.AddSeconds(600)
+    $lastNote = [DateTime]::UtcNow.AddSeconds(-20)
+    while ([DateTime]::UtcNow -lt $deadline) {
+        if (-not $adbExe) {
+            $adbExe = Find-HabumiAdbExe -HabumiRoot $habumiRoot -FallbackAdbPath $FallbackAdbPath
+        }
+        if ($adbExe) {
+            $null = Invoke-AdbTool -AdbExe $adbExe -DeviceSerial $DeviceSerial -Arguments @('connect', $DeviceSerial) -NoSerial
+            $bootRes = Invoke-AdbTool -AdbExe $adbExe -DeviceSerial $DeviceSerial -Arguments @('shell', 'getprop', 'sys.boot_completed')
+            if ($bootRes.Ok -and $bootRes.Output.Trim() -eq '1') {
+                Write-InstallerLog "Habumi Android boot completed on $DeviceSerial."
+                return [PSCustomObject]@{
+                    Tag       = $tagLabel
+                    HabumiExe = $habumiExe
+                    HabumiDir = $habumiRoot
+                    AdbExe    = $adbExe
+                }
+            }
+        }
+        if (([DateTime]::UtcNow - $lastNote).TotalSeconds -ge 15) {
+            $lastNote = [DateTime]::UtcNow
+            Write-InstallerLog 'Waiting for Habumi Android boot and ADB readiness...'
+        }
+        Start-Sleep -Seconds 3
+    }
+    throw "Timed out waiting for Habumi Android boot on $DeviceSerial."
+}
+
+function Invoke-ClashAutoInstall {
+    param(
+        [string]$CurlExe,
+        [string]$AdbExe,
+        [string]$DeviceSerial,
+        [switch]$CleanReinstallFlag,
+        [switch]$ForceFlag,
+        [switch]$SkipLaunchFlag,
+        [switch]$CheckOnlyFlag
+    )
+    $dev = $null
+    if ($CheckOnlyFlag -and [string]::IsNullOrWhiteSpace($AdbExe)) {
+        $dev = [PSCustomObject]@{
+            Abis          = @('arm64-v8a')
+            AbiHeader     = 'arm64-v8a'
+            Sdk           = '33'
+            InstalledCode = [int64]0
+            InstalledName = ''
+        }
+    } else {
+        $dev = Ensure-AdbReady -AdbExe $AdbExe -DeviceSerial $DeviceSerial
+        Write-InstallerLog "Connected to $DeviceSerial (SDK $($dev.Sdk), ABI $($dev.AbiHeader); installed Clash: $(if ($dev.InstalledCode -gt 0) { "v$($dev.InstalledName) ($($dev.InstalledCode))" } else { 'none' }))."
+    }
+
+    $metaUrl = "$($script:PureApkApiBase)?hl=en-US&package_name=$($script:PackageName)"
+    $metaPath = Join-Path $script:CacheDir ("pureapk_meta_" + [System.Diagnostics.Process]::GetCurrentProcess().Id + ".bin")
+    Write-InstallerLog 'Checking latest Clash of Clans release metadata...'
+    Invoke-CurlDownload -CurlExe $CurlExe -Url $metaUrl -OutFile $metaPath -Headers @(
+        'x-cv: 3172501',
+        "x-sv: $($dev.Sdk)",
+        "x-abis: $($dev.AbiHeader)",
+        "x-supported-abis: $($dev.AbiHeader)"
+    ) -ProgressLabel 'Fetching metadata'
+
+    $rawBytes = [System.IO.File]::ReadAllBytes($metaPath)
+    Remove-Item -LiteralPath $metaPath -Force -ErrorAction SilentlyContinue
+    $rel = Parse-PureApkLatestRelease -RawBytes $rawBytes -ExpectedPackage $script:PackageName -ExpectedCertSha1 $script:ExpectedSupercellCertSha1
+    $sizeMB = [Math]::Round($rel.AssetSize / 1MB, 1)
+    Write-InstallerLog "Latest official Clash of Clans: v$($rel.VersionName) ($($rel.VersionCode)), $($rel.AssetType), $sizeMB MB, Supercell cert SHA-1 verified."
+
+    if ($CheckOnlyFlag) {
+        Write-InstallerResult -Ok $true -Code 'CHECK_OK' -Version $rel.VersionName -CachedPath '' -Message "Latest v$($rel.VersionName) ($($rel.VersionCode)) verified."
+        return 0
+    }
+
+    if ($dev.InstalledCode -ge $rel.VersionCode -and -not $ForceFlag -and -not $CleanReinstallFlag) {
+        $upMsg = "Clash of Clans is already up to date (v$($dev.InstalledName), code $($dev.InstalledCode))."
+        Write-InstallerLog $upMsg
+        Write-InstallerResult -Ok $true -Code 'UP_TO_DATE' -Version $rel.VersionName -CachedPath '' -Message $upMsg
+        return 0
+    }
+
+    $ext = if ($rel.AssetType -eq 'APK') { 'apk' } else { 'xapk' }
+    $pkgPath = Join-Path $script:CacheDir "$($script:PackageName)_$($rel.VersionCode).$ext"
+    $needDownload = $true
+    if (Test-Path -LiteralPath $pkgPath -PathType Leaf) {
+        Write-InstallerLog 'Found cached Clash of Clans package; verifying SHA-1...'
+        $existingHash = (Get-FileHash -Algorithm SHA1 -LiteralPath $pkgPath).Hash.ToLowerInvariant()
+        if ($existingHash -eq $rel.AssetSha1) {
+            $needDownload = $false
+            Write-InstallerLog 'Cached package SHA-1 matched; skipping re-download.'
+        } else {
+            Remove-Item -LiteralPath $pkgPath -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    if ($needDownload) {
+        Write-InstallerLog "Downloading Clash of Clans v$($rel.VersionName) ($sizeMB MB)..."
+        Invoke-CurlDownload -CurlExe $CurlExe -Url $rel.DownloadUrl -OutFile $pkgPath -ExpectedSize $rel.AssetSize -ProgressLabel 'Downloading Clash of Clans'
+        Write-InstallerLog 'Verifying package SHA-1 checksum...'
+        $actualHash = (Get-FileHash -Algorithm SHA1 -LiteralPath $pkgPath).Hash.ToLowerInvariant()
+        if ($actualHash -ne $rel.AssetSha1) {
+            Remove-Item -LiteralPath $pkgPath -Force -ErrorAction SilentlyContinue
+            throw "Downloaded package SHA-1 mismatch (expected $($rel.AssetSha1), got $actualHash)."
+        }
+        Write-InstallerLog 'Package SHA-1 verified.'
+    }
+
+    return (Install-AndroidPackage -AdbExe $AdbExe -DeviceSerial $DeviceSerial -PackageFilePath $pkgPath -DeviceAbis $dev.Abis -VersionLabel $rel.VersionName -DoCleanReinstall:$CleanReinstallFlag -NoLaunch:$SkipLaunchFlag)
+}
+
 function Invoke-HabumiClashInstaller {
     $script:InstallerLogFile = $LogFile
     $script:InstallerResultFile = $ResultFile
@@ -697,76 +1010,21 @@ function Invoke-HabumiClashInstaller {
             return (Install-AndroidPackage -AdbExe $AdbPath -DeviceSerial $Serial -PackageFilePath $LocalPath -DeviceAbis $dev.Abis -VersionLabel '' -DoCleanReinstall:$CleanReinstall -NoLaunch:$SkipLaunch)
         }
 
+        if ($Mode -eq 'InstallHabumi') {
+            $hab = Install-HabumiEmulator -CurlExe $curlExe -PreferredDir $HabumiInstallDir -FallbackAdbPath $AdbPath -DeviceSerial $Serial -ForceReinstall:$Force
+            $msg = "Habumi ($($hab.Tag)) is installed and Android is ready at $Serial ($($hab.HabumiExe))."
+            Write-InstallerLog $msg
+            Write-InstallerResult -Ok $true -Code 'HABUMI_READY' -Version $hab.Tag -CachedPath $hab.HabumiExe -Message $msg
+            return 0
+        }
+
+        if ($Mode -eq 'FullSetup') {
+            $hab = Install-HabumiEmulator -CurlExe $curlExe -PreferredDir $HabumiInstallDir -FallbackAdbPath $AdbPath -DeviceSerial $Serial -ForceReinstall:$Force
+            return (Invoke-ClashAutoInstall -CurlExe $curlExe -AdbExe $hab.AdbExe -DeviceSerial $Serial -CleanReinstallFlag:$CleanReinstall -ForceFlag:$Force -SkipLaunchFlag:$SkipLaunch -CheckOnlyFlag:$false)
+        }
+
         # Mode == Auto
-        $dev = $null
-        if ($CheckOnly -and [string]::IsNullOrWhiteSpace($AdbPath)) {
-            $dev = [PSCustomObject]@{
-                Abis          = @('arm64-v8a')
-                AbiHeader     = 'arm64-v8a'
-                Sdk           = '33'
-                InstalledCode = [int64]0
-                InstalledName = ''
-            }
-        } else {
-            $dev = Ensure-AdbReady -AdbExe $AdbPath -DeviceSerial $Serial
-            Write-InstallerLog "Connected to $Serial (SDK $($dev.Sdk), ABI $($dev.AbiHeader); installed Clash: $(if ($dev.InstalledCode -gt 0) { "v$($dev.InstalledName) ($($dev.InstalledCode))" } else { 'none' }))."
-        }
-
-        $metaUrl = "$($script:PureApkApiBase)?hl=en-US&package_name=$($script:PackageName)"
-        $metaPath = Join-Path $script:CacheDir ("pureapk_meta_" + [System.Diagnostics.Process]::GetCurrentProcess().Id + ".bin")
-        Write-InstallerLog 'Checking latest Clash of Clans release metadata...'
-        Invoke-CurlDownload -CurlExe $curlExe -Url $metaUrl -OutFile $metaPath -Headers @(
-            'x-cv: 3172501',
-            "x-sv: $($dev.Sdk)",
-            "x-abis: $($dev.AbiHeader)",
-            "x-supported-abis: $($dev.AbiHeader)"
-        ) -ProgressLabel 'Fetching metadata'
-
-        $rawBytes = [System.IO.File]::ReadAllBytes($metaPath)
-        Remove-Item -LiteralPath $metaPath -Force -ErrorAction SilentlyContinue
-        $rel = Parse-PureApkLatestRelease -RawBytes $rawBytes -ExpectedPackage $script:PackageName -ExpectedCertSha1 $script:ExpectedSupercellCertSha1
-        $sizeMB = [Math]::Round($rel.AssetSize / 1MB, 1)
-        Write-InstallerLog "Latest official Clash of Clans: v$($rel.VersionName) ($($rel.VersionCode)), $($rel.AssetType), $sizeMB MB, Supercell cert SHA-1 verified."
-
-        if ($CheckOnly) {
-            Write-InstallerResult -Ok $true -Code 'CHECK_OK' -Version $rel.VersionName -CachedPath '' -Message "Latest v$($rel.VersionName) ($($rel.VersionCode)) verified."
-            return 0
-        }
-
-        if ($dev.InstalledCode -ge $rel.VersionCode -and -not $Force -and -not $CleanReinstall) {
-            $upMsg = "Clash of Clans is already up to date (v$($dev.InstalledName), code $($dev.InstalledCode))."
-            Write-InstallerLog $upMsg
-            Write-InstallerResult -Ok $true -Code 'UP_TO_DATE' -Version $rel.VersionName -CachedPath '' -Message $upMsg
-            return 0
-        }
-
-        $ext = if ($rel.AssetType -eq 'APK') { 'apk' } else { 'xapk' }
-        $pkgPath = Join-Path $script:CacheDir "$($script:PackageName)_$($rel.VersionCode).$ext"
-        $needDownload = $true
-        if (Test-Path -LiteralPath $pkgPath -PathType Leaf) {
-            Write-InstallerLog 'Found cached Clash of Clans package; verifying SHA-1...'
-            $existingHash = (Get-FileHash -Algorithm SHA1 -LiteralPath $pkgPath).Hash.ToLowerInvariant()
-            if ($existingHash -eq $rel.AssetSha1) {
-                $needDownload = $false
-                Write-InstallerLog 'Cached package SHA-1 matched; skipping re-download.'
-            } else {
-                Remove-Item -LiteralPath $pkgPath -Force -ErrorAction SilentlyContinue
-            }
-        }
-
-        if ($needDownload) {
-            Write-InstallerLog "Downloading Clash of Clans v$($rel.VersionName) ($sizeMB MB)..."
-            Invoke-CurlDownload -CurlExe $curlExe -Url $rel.DownloadUrl -OutFile $pkgPath -ExpectedSize $rel.AssetSize -ProgressLabel 'Downloading Clash of Clans'
-            Write-InstallerLog 'Verifying package SHA-1 checksum...'
-            $actualHash = (Get-FileHash -Algorithm SHA1 -LiteralPath $pkgPath).Hash.ToLowerInvariant()
-            if ($actualHash -ne $rel.AssetSha1) {
-                Remove-Item -LiteralPath $pkgPath -Force -ErrorAction SilentlyContinue
-                throw "Downloaded package SHA-1 mismatch (expected $($rel.AssetSha1), got $actualHash)."
-            }
-            Write-InstallerLog 'Package SHA-1 verified.'
-        }
-
-        return (Install-AndroidPackage -AdbExe $AdbPath -DeviceSerial $Serial -PackageFilePath $pkgPath -DeviceAbis $dev.Abis -VersionLabel $rel.VersionName -DoCleanReinstall:$CleanReinstall -NoLaunch:$SkipLaunch)
+        return (Invoke-ClashAutoInstall -CurlExe $curlExe -AdbExe $AdbPath -DeviceSerial $Serial -CleanReinstallFlag:$CleanReinstall -ForceFlag:$Force -SkipLaunchFlag:$SkipLaunch -CheckOnlyFlag:$CheckOnly)
     } catch {
         $errMsg = $_.Exception.Message
         Write-InstallerLog "ERROR: $errMsg"

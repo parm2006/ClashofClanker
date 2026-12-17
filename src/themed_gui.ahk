@@ -380,6 +380,7 @@ ThemedCreateCanvas(w, h) {
     local pBitmap := 0
     local pGraphics := 0
     DllCall("gdiplus\GdipCreateBitmapFromScan0", "Int", pw, "Int", ph, "Int", 0, "Int", 0x26200A, "Ptr", 0, "Ptr*", &pBitmap)
+    DllCall("gdiplus\GdipBitmapSetResolution", "Ptr", pBitmap, "Float", 96.0, "Float", 96.0)
     DllCall("gdiplus\GdipGetImageGraphicsContext", "Ptr", pBitmap, "Ptr*", &pGraphics)
     DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", pGraphics, "Int", 4)
     DllCall("gdiplus\GdipSetTextRenderingHint", "Ptr", pGraphics, "Int", 5)
@@ -440,8 +441,8 @@ ThemedStrokeRounded(g, x, y, w, h, r, color, width := 1.5) {
 ThemedDrawText(g, text, x, y, w, h, fontName, fontSize, styleFlags, argbColor, align := 1, shadowColor := 0) {
     local fam := 0, font := 0, fmt := 0, brush := 0
     DllCall("gdiplus\GdipCreateFontFamilyFromName", "WStr", fontName, "Ptr", 0, "Ptr*", &fam)
-    DllCall("gdiplus\GdipCreateFont", "Ptr", fam, "Float", fontSize, "Int", styleFlags, "Int", 3, "Ptr*", &font)
-    DllCall("gdiplus\GdipCreateStringFormat", "Int", 0, "Int", 0, "Ptr*", &fmt)
+    DllCall("gdiplus\GdipCreateFont", "Ptr", fam, "Float", fontSize * (96.0 / 72.0), "Int", styleFlags, "Int", 2, "Ptr*", &font)
+    DllCall("gdiplus\GdipCreateStringFormat", "Int", 0x1000, "Int", 0, "Ptr*", &fmt)
     DllCall("gdiplus\GdipSetStringFormatAlign", "Ptr", fmt, "Int", align)
     DllCall("gdiplus\GdipSetStringFormatLineAlign", "Ptr", fmt, "Int", 1)
 
@@ -496,8 +497,8 @@ ThemedRenderFullHeader(w, h, statusLabel, topARGB, botARGB) {
     DllCall("gdiplus\GdipDeleteBrush", "Ptr", battBrush)
     ThemedFillRoundedSolid(c.g, 34.5, 38.5, 7, 8.5, 3, 0xFF2B4D38)
 
-    ThemedDrawText(c.g, "CLASH OF CLANKER", 70, 14, 240, 28, THEMED_FONT_DISPLAY, 15.5, 0, 0xFFFFF5D8, 0, 0xCC000000)
-    ThemedDrawText(c.g, "ADB Village Controller  •  Background Mode", 71, 44, 250, 18, THEMED_FONT_BODY, 9, 0, 0xFFD9C6A0, 0, 0x99000000)
+    ThemedDrawText(c.g, "CLASH OF CLANKER", 70, 14, 265, 28, THEMED_FONT_DISPLAY, 15.5, 0, 0xFFFFF5D8, 0, 0xCC000000)
+    ThemedDrawText(c.g, "ADB Village Controller  •  Background Mode", 71, 44, 275, 18, THEMED_FONT_BODY, 9, 0, 0xFFD9C6A0, 0, 0x99000000)
 
     local pw := 106, ph := 28
     local px := w - pw - 14, py := 40
