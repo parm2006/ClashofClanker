@@ -1,7 +1,7 @@
 #Requires AutoHotkey v2.0
 ;@Ahk2Exe-SetName Clash of Clanker
 ;@Ahk2Exe-SetDescription Clash of Clanker — Background ADB Clash of Clans Bot
-;@Ahk2Exe-SetVersion 3.0.5.0
+;@Ahk2Exe-SetVersion 3.0.6.0
 ;@Ahk2Exe-SetCompanyName parm2006
 ;@Ahk2Exe-SetCopyright Copyright (C) parm2006 (GNU GPL v3)
 ;@Ahk2Exe-SetOrigFilename ClashOfClanker.exe
@@ -22,6 +22,7 @@ Persistent(true)
 #include "src/google_play_window.ahk"
 #include "src/clash_app_recovery.ahk"
 #include "src/habumi_watchdog.ahk"
+#include "src/habumi_clash_installer.ahk"
 #include "src/bot_runtime.ahk"
 #include "src/session_reload.ahk"
 #include "src/main_battle.ahk"
@@ -39,7 +40,7 @@ SetTitleMatchMode 2
 ; ==============================================================================
 ; CONFIGURATION VARIABLES (GLOBAL DEFAULTS)
 ; ==============================================================================
-global BOT_VERSION := "3.0.5"
+global BOT_VERSION := "3.0.6"
 global TargetWindowTitle := "Clash of Clans"
 global ButtonDelta := 5
 global DeployDelta := 15
@@ -534,6 +535,11 @@ ResolveADBPath() {
         return customADB
 
     bundledADB := A_ScriptDir "\bin\adb.exe"
+    if (ADBProvider == HABUMI_PROVIDER || ADBProvider == "Habuki") {
+        habumiBin := ResolveHabumiBinDir()
+        if (habumiBin != "" && FileExist(habumiBin "\adb.exe"))
+            return habumiBin "\adb.exe"
+    }
     if (ADBProvider != HABUMI_PROVIDER && ADBProvider != "Habuki" && FileExist(bundledADB))
         return bundledADB
 
@@ -570,13 +576,13 @@ RunADB(arguments, captureOutput := false) {
     try {
         if !captureOutput {
             command := '"' adbPath '" ' arguments
-            exitCode := RunADBProcess(command, InStr(arguments, " am instrument ") ? 40 : RegExMatch(arguments, "^install\b") ? 120 : 24)
+            exitCode := RunADBProcess(command, InStr(arguments, " am instrument ") ? 40 : RegExMatch(arguments, "(?:^|\s)install(?:-multiple)?\b") ? 300 : 24)
             return {Ok: exitCode == 0, ExitCode: exitCode, Output: ""}
         }
         outputPath := A_ScriptDir "\scratch\adb_out_" A_TickCount "_" Random(10000, 99999) ".txt"
         DirCreate(A_ScriptDir "\scratch")
         command := A_ComSpec ' /D /S /C ""' adbPath '" ' arguments ' > "' outputPath '" 2>&1"'
-        exitCode := RunADBProcess(command, InStr(arguments, " am instrument ") ? 40 : RegExMatch(arguments, "^install\b") ? 120 : 24)
+        exitCode := RunADBProcess(command, InStr(arguments, " am instrument ") ? 40 : RegExMatch(arguments, "(?:^|\s)install(?:-multiple)?\b") ? 300 : 24)
         output := ""
         if FileExist(outputPath) {
             try output := Trim(FileRead(outputPath), " `t`r`n")
@@ -1614,7 +1620,7 @@ CreateGUI() {
     global EditMinGold, EditMinElixir, CheckLootSearch, CheckWallUpgrade, TextCollectorCount
     global LogEdit, StatusText, StartBtn, PauseBtn, CalibrationText, EditBBClickCount
     global EditTroop1Count, EditTroop2Count, EditTroop3Count, DDHours, DDMinutes
-    global EditADBProvider, EditBlueStacksSerial, ADBStatusText
+    global EditADBProvider, EditBlueStacksSerial, ADBStatusText, HabumiInstallBtn
     global ADBProvider, BlueStacksSerial, HabumiSerial, GPGDE_SERIAL
     global GPGDE_PROVIDER, BLUESTACKS_PROVIDER, HABUMI_PROVIDER
     global TargetWindowTitle, BattleLoadDelay, ButtonDelta, DeployDelta
@@ -1747,14 +1753,14 @@ CreateGUI() {
     EditBlueStacksSerial := ThemedAddTabCtrl(5, MyGui.Add("Edit", "x144 y223 w290 h24 Background" THEMED_CLR_INPUT_BG " c" THEMED_CLR_INK, currentSerial))
 
     ThemedAddActionButton(MyGui, 5, 30, 264, 192, 46, "TEST CONNECTION", "Verify ADB", "amber", true, TestADBConnection, THEMED_CLR_CARD_FILL)
-    ThemedAddTabText(MyGui, 5, 234, 270, 200, 38, "Runs completely in the background once calibrated.", "c" THEMED_CLR_MUTED " Background" THEMED_CLR_CARD, "s9")
+    HabumiInstallBtn := ThemedAddActionButton(MyGui, 5, 234, 264, 200, 46, "INSTALL / UPDATE COC", "Habumi sideload", "blue", true, OpenHabumiClashInstaller, THEMED_CLR_CARD_FILL)
 
     ThemedAddCard(MyGui, 5, 16, 358, 432, 152, "CONNECTION STATUS")
     ADBStatusText := ThemedAddTabCtrl(5, MyGui.Add("Text", "x28 y386 w408 h110 +Border +Wrap Background" THEMED_CLR_LOG_BG " c" THEMED_CLR_LOG_FG, "Not tested.`n• Google Play Games Dev Emulator: localhost:6520 (recommended)`n• BlueStacks: 127.0.0.1:5555 (recommended)`n• Habumi: 127.0.0.1:15555 (fallback; auto crash watchdog)"))
     ADBStatusText.SetFont("s8.5", THEMED_FONT_MONO)
 
     ThemedAddCard(MyGui, 5, 16, 522, 432, 72, "EMULATOR PRIORITY")
-    ThemedAddTabText(MyGui, 5, 30, 550, 404, 34, "One emulator is controlled at a time. Close the bot before opening the manual click visualizer.", "c" THEMED_CLR_MUTED " Background" THEMED_CLR_CARD, "s9")
+    ThemedAddTabText(MyGui, 5, 30, 550, 404, 34, "Runs in the background once calibrated. Use Install / Update CoC to sideload or update Clash on Habumi without Play Store.", "c" THEMED_CLR_MUTED " Background" THEMED_CLR_CARD, "s9")
 
     ; --- TAB 6: Update ---
     AddUpdateTabControls(MyGui, 6)
@@ -3129,13 +3135,16 @@ class LiveADBFlowPrimitives {
     }
 
     VerifyEmulator() {
-        global ADB_TARGET_PACKAGE
+        global ADB_TARGET_PACKAGE, ADBProvider, HABUMI_PROVIDER
         ready := EnsureADBConnection()
         if !ready.Ok
             throw Error(ready.Message)
         GooglePlayWindow.ShowPlayer(false)
-        if !IsADBPackageInstalled(ready.Serial, ADB_TARGET_PACKAGE)
+        if !IsADBPackageInstalled(ready.Serial, ADB_TARGET_PACKAGE) {
+            if (ADBProvider == HABUMI_PROVIDER || ADBProvider == "Habuki")
+                throw Error("Clash of Clans is not installed on Habumi. Open the ADB tab and click Install / Update CoC.")
             throw Error("Clash of Clans is not installed on the selected ADB device.")
+        }
         if !IsClashForeground(ready.Serial)
             EnsureClashAppForeground(ready.Serial)
         return true
@@ -3558,7 +3567,7 @@ StartBotLoop() {
             } catch as err {
                 if !IsRunning
                     break
-                if err is GameReloadedError || InactivityRecovery.Probe() {
+                if err is GameReloadedError {
                     InactivityRecovery.Restart()
                     break
                 }
@@ -3569,6 +3578,10 @@ StartBotLoop() {
                     }
                 } catch as recoveryError {
                     LogMessage("Habumi recovery failed: " recoveryError.Message)
+                }
+                if InactivityRecovery.Probe() {
+                    InactivityRecovery.Restart()
+                    break
                 }
                 if IsRunning
                     LogMessage("Main Village flow stopped: " err.Message)
@@ -3875,7 +3888,8 @@ SelectBattleSlot(keyOrSlot) {
     lowerKey := StrLower(keyOrSlot)
     if slotMap.Has(lowerKey) {
         pt := slotMap[lowerKey]
-        RunADBDirectTapAt(pt.x, pt.y, 50)
+        display := GetADBDisplaySize()
+        RunADBDirectTapAt(Round(pt.x * display.width / 1280), Round(pt.y * display.height / 800), 50)
     }
 }
 
@@ -4098,7 +4112,20 @@ RunBuilderBaseLoop() {
     } catch as err {
         if !IsBBRunning
             return
-        if err is GameReloadedError || InactivityRecovery.Probe() {
+        if err is GameReloadedError {
+            InactivityRecovery.Restart()
+            return
+        }
+        try {
+            if RecoverHabumiAfterFlowError() {
+                LogMessage("Habumi recovered; restarting Builder Base startup.")
+                SetTimer(UnifiedStart, -100)
+                return
+            }
+        } catch as recoveryError {
+            LogMessage("Habumi recovery failed: " recoveryError.Message)
+        }
+        if InactivityRecovery.Probe() {
             InactivityRecovery.Restart()
             return
         }

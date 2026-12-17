@@ -1,10 +1,63 @@
 global HabumiWatchdog := {enabled: false, booting: false, missing: 0, deadline: 0, launched: 0, epoch: 0, consumed: 0, bin: "", probe: 0}
 
+ResolveHabumiBinDir() {
+    try {
+        for process in ComObjGet("winmgmts:").ExecQuery("SELECT ProcessId FROM Win32_Process WHERE Name='Habumi.exe' OR Name='qemu-nostro.exe'") {
+            try {
+                SplitPath(ProcessGetPath(process.ProcessId), , &procDir)
+                if (procDir != "" && FileExist(procDir "\Habumi.exe"))
+                    return procDir
+            }
+        }
+    } catch {
+        ; Continue to configured and standard Habumi installation paths.
+    }
+
+    customADB := IniRead("config.ini", "ADB", "AdbPath", "")
+    if (customADB != "") {
+        SplitPath(customADB, , &customDir)
+        if (customDir != "" && FileExist(customDir "\Habumi.exe"))
+            return customDir
+    }
+
+    userHome := EnvGet("USERPROFILE")
+    if (userHome == "")
+        userHome := "C:\Users\" A_UserName
+    localApp := EnvGet("LOCALAPPDATA")
+    candidates := [
+        userHome "\Habumi-Trial-20261030\runtime-package\runtime\bin",
+        userHome "\Habumi\runtime-package\runtime\bin",
+        userHome "\Habumi"
+    ]
+    for cand in candidates {
+        if FileExist(cand "\Habumi.exe")
+            return cand
+    }
+
+    roots := [userHome, userHome "\Downloads", userHome "\Desktop", "C:"]
+    if (localApp != "")
+        roots.Push(localApp)
+    for root in roots {
+        if !DirExist(root)
+            continue
+        Loop Files, RTrim(root, "\/") "\Habumi*", "D" {
+            rtBin := A_LoopFileFullPath "\runtime-package\runtime\bin"
+            if FileExist(rtBin "\Habumi.exe")
+                return rtBin
+            if FileExist(A_LoopFileFullPath "\Habumi.exe")
+                return A_LoopFileFullPath
+        }
+    }
+    return ""
+}
+
 StartHabumiWatchdog() {
     global HabumiWatchdog, ADBProvider, HABUMI_PROVIDER
     if ADBProvider != HABUMI_PROVIDER && ADBProvider != "Habuki"
         return
-    SplitPath(ResolveADBPath(), , &bin)
+    bin := ResolveHabumiBinDir()
+    if (bin == "")
+        SplitPath(ResolveADBPath(), , &bin)
     if !FileExist(bin "\Habumi.exe")
         throw Error("Habumi launcher was not found beside the configured ADB executable.")
     HabumiWatchdog.bin := bin

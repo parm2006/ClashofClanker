@@ -529,6 +529,11 @@ ResolveADBPath() {
         return customADB
 
     bundledADB := A_ScriptDir "\bin\adb.exe"
+    if (ADBProvider == HABUMI_PROVIDER || ADBProvider == "Habuki") {
+        habumiBin := ResolveHabumiBinDir()
+        if (habumiBin != "" && FileExist(habumiBin "\adb.exe"))
+            return habumiBin "\adb.exe"
+    }
     if (ADBProvider != HABUMI_PROVIDER && ADBProvider != "Habuki" && FileExist(bundledADB))
         return bundledADB
 
@@ -571,7 +576,7 @@ RunADB(arguments, captureOutput := false) {
     try {
         if !captureOutput {
             command := '"' adbPath '" ' arguments
-            exitCode := RunADBProcess(command, InStr(arguments, " am instrument ") ? 40 : RegExMatch(arguments, "^install\b") ? 120 : 24)
+            exitCode := RunADBProcess(command, InStr(arguments, " am instrument ") ? 40 : RegExMatch(arguments, "(?:^|\s)install(?:-multiple)?\b") ? 300 : 24)
             if isInput && exitCode != 0
                 VisualizerInputFailed := true
             return {Ok: exitCode == 0, ExitCode: exitCode, Output: ""}
@@ -579,7 +584,7 @@ RunADB(arguments, captureOutput := false) {
         outputPath := A_ScriptDir "\scratch\adb_out_" A_TickCount "_" Random(10000, 99999) ".txt"
         DirCreate(A_ScriptDir "\scratch")
         command := A_ComSpec ' /D /S /C ""' adbPath '" ' arguments ' > "' outputPath '" 2>&1"'
-        exitCode := RunADBProcess(command, InStr(arguments, " am instrument ") ? 40 : RegExMatch(arguments, "^install\b") ? 120 : 24)
+        exitCode := RunADBProcess(command, InStr(arguments, " am instrument ") ? 40 : RegExMatch(arguments, "(?:^|\s)install(?:-multiple)?\b") ? 300 : 24)
         output := ""
         if FileExist(outputPath) {
             try output := Trim(FileRead(outputPath), " `t`r`n")
@@ -3556,13 +3561,16 @@ class LiveADBFlowPrimitives {
     }
 
     VerifyEmulator() {
-        global ADB_TARGET_PACKAGE
+        global ADB_TARGET_PACKAGE, ADBProvider, HABUMI_PROVIDER
         ready := EnsureADBConnection()
         if !ready.Ok
             throw Error(ready.Message)
         GooglePlayWindow.ShowPlayer(false)
-        if !IsADBPackageInstalled(ready.Serial, ADB_TARGET_PACKAGE)
+        if !IsADBPackageInstalled(ready.Serial, ADB_TARGET_PACKAGE) {
+            if (ADBProvider == HABUMI_PROVIDER || ADBProvider == "Habuki")
+                throw Error("Clash of Clans is not installed on Habumi. Open the ADB tab and click Install / Update CoC.")
             throw Error("Clash of Clans is not installed on the selected ADB device.")
+        }
         if !IsClashForeground(ready.Serial)
             EnsureClashAppForeground(ready.Serial)
         return true
@@ -3986,7 +3994,7 @@ StartBotLoop() {
             } catch as err {
                 if !IsRunning
                     break
-                if err is GameReloadedError || InactivityRecovery.Probe() {
+                if err is GameReloadedError {
                     InactivityRecovery.Restart()
                     break
                 }
@@ -3997,6 +4005,10 @@ StartBotLoop() {
                     }
                 } catch as recoveryError {
                     LogMessage("Habumi recovery failed: " recoveryError.Message)
+                }
+                if InactivityRecovery.Probe() {
+                    InactivityRecovery.Restart()
+                    break
                 }
                 if IsRunning
                     LogMessage("Main Village flow stopped: " err.Message)
@@ -4303,7 +4315,8 @@ SelectBattleSlot(keyOrSlot) {
     lowerKey := StrLower(keyOrSlot)
     if slotMap.Has(lowerKey) {
         pt := slotMap[lowerKey]
-        RunADBDirectTapAt(pt.x, pt.y, 50)
+        display := GetADBDisplaySize()
+        RunADBDirectTapAt(Round(pt.x * display.width / 1280), Round(pt.y * display.height / 800), 50)
     }
 }
 
@@ -4526,7 +4539,20 @@ RunBuilderBaseLoop() {
     } catch as err {
         if !IsBBRunning
             return
-        if err is GameReloadedError || InactivityRecovery.Probe() {
+        if err is GameReloadedError {
+            InactivityRecovery.Restart()
+            return
+        }
+        try {
+            if RecoverHabumiAfterFlowError() {
+                LogMessage("Habumi recovered; restarting Builder Base startup.")
+                SetTimer(UnifiedStart, -100)
+                return
+            }
+        } catch as recoveryError {
+            LogMessage("Habumi recovery failed: " recoveryError.Message)
+        }
+        if InactivityRecovery.Probe() {
             InactivityRecovery.Restart()
             return
         }

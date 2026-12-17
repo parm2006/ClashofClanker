@@ -57,8 +57,10 @@ EnsureClashAppForeground(serial, wait := 0) {
             wait.Call(500)
             ; Launch the same activity as the icon, independent of its drawer position.
             launch := RunADB(prefix 'am start -n ' ADB_TARGET_PACKAGE '/com.supercell.titan.GameApp', true)
-            if !launch.Ok
+            if !launch.Ok {
                 LogMessage("Clash launch: " FormatADBResult(launch))
+                RunADB(prefix 'monkey -p ' ADB_TARGET_PACKAGE ' -c android.intent.category.LAUNCHER 1', true)
+            }
             Loop 40 {
                 if !(IsRunning || IsBBRunning || IsStarting)
                     throw Error("Clash recovery cancelled.")

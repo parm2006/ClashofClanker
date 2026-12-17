@@ -211,6 +211,7 @@ Copy-Item -Force (Join-Path $RepoRoot "OCRimages\cropped images\*.png") (Join-Pa
 New-Item -ItemType Directory -Force -Path (Join-Path $StageDir "pinch_test\dist") | Out-Null
 Copy-Item -Force (Join-Path $RepoRoot "pinch_test\dist\*.apk") (Join-Path $StageDir "pinch_test\dist\")
 Copy-Item -Force (Join-Path $RepoRoot "LICENSE") $StageDir
+Copy-Item -Force (Join-Path $RepoRoot "src\habumi_clash_installer.ps1") (Join-Path $BinDir "habumi_clash_installer.ps1")
 
 $DistSetupExe = Join-Path $DistRoot "ClashOfClankerSetup.exe"
 $StageSetupExe = Join-Path $StageDir "ClashOfClankerSetup.exe"

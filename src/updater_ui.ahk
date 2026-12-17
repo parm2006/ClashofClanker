@@ -16,7 +16,7 @@ global UpdateInstallPid := 0
 
 UpdaterGetCurrentVersion() {
     global BOT_VERSION
-    return IsSet(BOT_VERSION) ? BOT_VERSION : "3.0.5"
+    return IsSet(BOT_VERSION) ? BOT_VERSION : "3.0.6"
 }
 
 UpdaterNormalizeVersion(verStr) {
