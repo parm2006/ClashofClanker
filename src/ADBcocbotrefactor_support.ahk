@@ -134,7 +134,7 @@ IsExplicitReloadActionText(text) {
 
 IsErrorCardColorMatch(framePath, viewportX, viewportY, viewportW, viewportH) {
     if (framePath == "" || !FileExist(framePath))
-        return {isMatch: false, count: 0, total: 6}
+        return {isMatch: false, count: 0, total: 12}
 
     centerX := viewportX + viewportW * 0.50
     centerY := viewportY + viewportH * 0.50
@@ -145,14 +145,20 @@ IsErrorCardColorMatch(framePath, viewportX, viewportY, viewportW, viewportH) {
         {x: 15, y: 0},
         {x: 0, y: -15},
         {x: 0, y: 15},
-        {x: -15, y: -15}
+        {x: -15, y: -15},
+        {x: -viewportW * 0.12, y: -viewportH * 0.06},
+        {x: viewportW * 0.12, y: -viewportH * 0.06},
+        {x: -viewportW * 0.12, y: viewportH * 0.07},
+        {x: viewportW * 0.12, y: viewportH * 0.07},
+        {x: 0, y: -viewportH * 0.07},
+        {x: 0, y: viewportH * 0.08}
     ]
 
     matchCount := 0
     InitGDIPlus()
     pBitmap := 0
     if DllCall("gdiplus\GdipCreateBitmapFromFile", "wstr", framePath, "ptr*", &pBitmap) != 0
-        return {isMatch: false, count: 0, total: 6}
+        return {isMatch: false, count: 0, total: offsets.Length}
 
     try {
         for off in offsets {
@@ -164,7 +170,8 @@ IsErrorCardColorMatch(framePath, viewportX, viewportY, viewportW, viewportH) {
                 r := (rgb >> 16) & 0xFF
                 g := (rgb >> 8) & 0xFF
                 b := rgb & 0xFF
-                if (Abs(r - 0x19) <= 15 && Abs(g - 0x1C) <= 15 && Abs(b - 0x1E) <= 15)
+                if (Abs(r - 0x19) <= 20 && Abs(g - 0x1C) <= 20 && Abs(b - 0x1E) <= 20
+                    && Max(r, g, b) - Min(r, g, b) <= 22)
                     matchCount += 1
             }
         }
@@ -172,7 +179,7 @@ IsErrorCardColorMatch(framePath, viewportX, viewportY, viewportW, viewportH) {
         DllCall("gdiplus\GdipDisposeImage", "ptr", pBitmap)
     }
 
-    return {isMatch: matchCount >= 3, count: matchCount, total: offsets.Length}
+    return {isMatch: matchCount >= 4, count: matchCount, total: offsets.Length}
 }
 
 InvalidateADBClientMapping() {
@@ -863,6 +870,7 @@ class ADBMainFlowSections {
 
     _RecoverReturnHomeAfterRetryLimit() {
         frame := this._CaptureFreshFrame("reload")
+        frame.skipColorGate := true
         reloadAction := this.Primitives.Do(
             "find_reload_action_from_frame",
             frame
@@ -981,10 +989,6 @@ class ADBGlobalCycleFlow {
             return "stopped"
         }
 
-        if (Mod(completedAttacks, 5) != 0) {
-            this._Log("Reconnect checkpoint skipped until attack multiple 5.")
-            return "continue"
-        }
         return this.RunReloadRecovery(currentVillage, completedAttacks)
     }
 
@@ -996,6 +1000,7 @@ class ADBGlobalCycleFlow {
         )
         Loop {
             frame := this._CaptureFreshFrame("reload")
+            frame.skipColorGate := true
             try {
                 reloadAction := this.Primitives.Do(
                     "find_reload_action_from_frame",
@@ -1024,7 +1029,9 @@ class ADBGlobalCycleFlow {
         if !this.Primitives.Do("wait", 10000)
             return "stopped"
 
+        attempts := 0
         Loop {
+            attempts += 1
             frame := this._CaptureFreshFrame("reconnect")
             detectedVillage := this.Primitives.Do(
                 "detect_village_from_frame",
@@ -1044,6 +1051,24 @@ class ADBGlobalCycleFlow {
                 }
                 return "continue"
             }
+            if (attempts == 10 || attempts == 20) {
+                recheckFrame := this._CaptureFreshFrame("reload")
+                recheckFrame.skipColorGate := true
+                recheckAction := false
+                try recheckAction := this.Primitives.Do(
+                    "find_reload_action_from_frame",
+                    recheckFrame
+                )
+                if IsObject(recheckAction) {
+                    this._Log("Reconnect checkpoint: tapping subsequent reload action.")
+                    this.Primitives.Do("tap_reload_action", recheckAction)
+                    if !this.Primitives.Do("wait", 10000)
+                        return "stopped"
+                    continue
+                }
+            }
+            if (attempts >= 25)
+                throw Error("Reconnect did not return to a village after reload.")
             if !this.Primitives.Do("wait", 2000)
                 return "stopped"
         }

@@ -62,9 +62,12 @@ class BuilderBaseFlow {
 
     MonitorStageOne() {
         completedChecks := 0
+        deadline := A_TickCount + 300000
         Loop {
             if !this.Primitives.Do("is_builder_running")
                 return "stopped"
+            if (A_TickCount >= deadline)
+                throw Error("Builder Base stage timed out without returning home.")
 
             frame := this.Primitives.Do(
                 "capture_builder_frame",
@@ -138,10 +141,15 @@ class BuilderBaseFlow {
     MonitorStageTwo() {
         if !this.State.stageTwoDeployed
             throw Error("Stage two must be deployed before monitoring.")
+        deadline := A_TickCount + 300000
         Loop {
             if !this.Primitives.Do("is_builder_running") {
                 this.State.stageTwoDeployed := false
                 return "stopped"
+            }
+            if (A_TickCount >= deadline) {
+                this.State.stageTwoDeployed := false
+                throw Error("Builder Base stage timed out without returning home.")
             }
             ; Check the speed control during the stage-two wait as well.
             Loop 3 {

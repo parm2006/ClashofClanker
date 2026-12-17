@@ -27,6 +27,10 @@ try {
         failed := InStr(err.Message, "8 recovery attempts") > 0
     Assert(failed && commands.Length == 24, "Failed recovery must stop after eight attempts")
 
+    commands := [], foregroundChecks := [false, true]
+    Assert(ForceRestartClashApp("test", TestWait), "ForceRestartClashApp should force-stop and relaunch Clash")
+    Assert(InStr(commands[1], "am force-stop com.supercell.clashofclans"), "ForceRestartClashApp must send am force-stop")
+
     commands := [], foregroundChecks := [false], cancelWait := true
     failed := false
     try EnsureClashAppForeground("test", TestWait)

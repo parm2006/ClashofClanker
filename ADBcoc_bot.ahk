@@ -1,7 +1,7 @@
 #Requires AutoHotkey v2.0
 ;@Ahk2Exe-SetName Clash of Clanker
 ;@Ahk2Exe-SetDescription Clash of Clanker — Background ADB Clash of Clans Bot
-;@Ahk2Exe-SetVersion 3.0.6.0
+;@Ahk2Exe-SetVersion 3.0.7.0
 ;@Ahk2Exe-SetCompanyName parm2006
 ;@Ahk2Exe-SetCopyright Copyright (C) parm2006 (GNU GPL v3)
 ;@Ahk2Exe-SetOrigFilename ClashOfClanker.exe
@@ -40,7 +40,7 @@ SetTitleMatchMode 2
 ; ==============================================================================
 ; CONFIGURATION VARIABLES (GLOBAL DEFAULTS)
 ; ==============================================================================
-global BOT_VERSION := "3.0.6"
+global BOT_VERSION := "3.0.7"
 global TargetWindowTitle := "Clash of Clans"
 global ButtonDelta := 5
 global DeployDelta := 15
@@ -260,6 +260,7 @@ global LastADBFrameTick := 0
 LoadConfig()
 ; Initialize GUI
 CreateGUI()
+ConfigureSessionRecovery()
 LogMessage("Bot " BOT_VERSION " initialized. Ready.")
 if A_Args.Length && A_Args[1] == "--wall-test"
     SetTimer(RunWallTest, -100)
@@ -338,6 +339,68 @@ FindTargetWindow(preferredTitle := "") {
             return hwnd
     }
     return 0
+}
+
+IsSelectedEmulatorOpen() {
+    global ADBProvider, GPGDE_PROVIDER, BLUESTACKS_PROVIDER, HABUMI_PROVIDER, HabumiWatchdog
+    if (ADBProvider == GPGDE_PROVIDER)
+        return GooglePlayWindow.Find() != 0
+    if (ADBProvider == BLUESTACKS_PROVIDER)
+        return ProcessExist("HD-Player.exe") != 0 || WinExist("BlueStacks App Player") != 0
+    if (ADBProvider == HABUMI_PROVIDER || ADBProvider == "Habuki")
+        return HabumiWatchdog.booting || HabumiAndroidAlive() || ProcessExist("Habumi.exe") != 0 || ProcessExist("qemu-nostro.exe") != 0
+    return FindTargetWindow() != 0
+}
+
+_IsStartingFlag(*) {
+    global IsStarting
+    return IsStarting
+}
+
+_ClearStartingFlag(*) {
+    global IsStarting
+    IsStarting := false
+}
+
+_IsAnyCalibrating(*) {
+    global IsCalibrating, IsBBCalibrating
+    return IsCalibrating || IsBBCalibrating
+}
+
+_SetSupervisedStatus(nextStatusText) {
+    global StatusText
+    StatusText.Value := nextStatusText
+}
+
+_SetSupervisedButtons(startEnabled, pauseEnabled) {
+    global StartBtn, PauseBtn
+    StartBtn.Enabled := startEnabled
+    PauseBtn.Enabled := pauseEnabled
+}
+
+StopSupervisedSessionUI(nextStatusText := "Status: Idle") {
+    global IsRunning, IsBBRunning, IsStarting, StatusText, StartBtn, PauseBtn
+    StopHabumiWatchdog()
+    IsRunning := false
+    IsBBRunning := false
+    IsStarting := false
+    StatusText.Value := nextStatusText
+    StartBtn.Enabled := true
+    PauseBtn.Enabled := false
+}
+
+ConfigureSessionRecovery() {
+    InactivityRecovery.Configure({
+        isEmulatorOpen: IsSelectedEmulatorOpen,
+        isTimerUp: IsTimerUp,
+        isStarting: _IsStartingFlag,
+        clearStarting: _ClearStartingFlag,
+        isCalibrating: _IsAnyCalibrating,
+        setStatus: _SetSupervisedStatus,
+        setButtons: _SetSupervisedButtons,
+        forceRestartClash: ForceRestartClashApp,
+        onStop: StopSupervisedSessionUI
+    })
 }
 
 QuoteADBArgument(value) {
@@ -2017,13 +2080,15 @@ StartBot() {
 }
 PauseBot() {
     global IsRunning, IsBBRunning, IsStarting, StatusText, StartBtn, PauseBtn
+    wasActive := IsRunning || IsBBRunning || IsStarting || InactivityRecovery.SessionActive || InactivityRecovery.PendingRestart
     BotRunGuard.Cancelled := true
-    InactivityRecovery.Resume := false
+    BotRunGuard.ReloadRequested := false
+    InactivityRecovery.Disarm()
     SetTimer(StartBotLoop, 0)
     SetTimer(RunBuilderBaseLoop, 0)
     StopHabumiWatchdog()
     SetTimer(UnifiedStart, 0)
-    if !(IsRunning || IsBBRunning || IsStarting) {
+    if !wasActive {
         LogMessage("Bot is not running.")
         return
     }
@@ -2488,16 +2553,26 @@ IsReturnHomePresentADB() {
 ; MAIN AUTOMATION LOOP
 ; ==============================================================================
 CheckGameTimeout(force := false) {
-    global IsRunning, IsStarting, IsBBRunning, ADBFramePath
-    if !(IsRunning || IsBBRunning || IsStarting)
+    global IsRunning, IsStarting, IsBBRunning, ADBFramePath, LastADBFrameTick
+    if !(IsRunning || IsBBRunning || IsStarting || InactivityRecovery.TimerInterruptActive)
         return false
+    timerFrameActive := InactivityRecovery.TimerInterruptActive
+    savedFramePath := ADBFramePath
+    savedFrameTick := LastADBFrameTick
+    timerFramePath := A_ScriptDir "\scratch\adb_reload_timer_frame.png"
     try {
-        if ADBFramePath != "" && FileExist(ADBFramePath)
+        if timerFrameActive {
+            ADBFramePath := timerFramePath
+            if FileExist(timerFramePath)
+                FileDelete(timerFramePath)
+        } else if ADBFramePath != "" && FileExist(ADBFramePath) {
             FileDelete(ADBFramePath)
+        }
         framePath := CaptureADBFrame(true)
         frame := {
             section: "reload",
             inactivity: force,
+            skipColorGate: force && InactivityRecovery.SkipColorGate,
             path: framePath,
             capturedAt: A_TickCount
         }
@@ -2515,7 +2590,7 @@ CheckGameTimeout(force := false) {
         LogMessage("Reload tapped. Waiting 10 seconds before restarting.")
         deadline := A_TickCount + 10000
         while A_TickCount < deadline {
-            if BotRunGuard.Cancelled || !(IsRunning || IsBBRunning || IsStarting)
+            if BotRunGuard.Cancelled || !(IsRunning || IsBBRunning || IsStarting || InactivityRecovery.TimerInterruptActive)
                 return false
             Sleep 50
         }
@@ -2523,6 +2598,13 @@ CheckGameTimeout(force := false) {
     } catch as err {
         LogMessage("Unified reload recovery failed: " err.Message)
         return false
+    } finally {
+        if timerFrameActive {
+            ADBFramePath := savedFramePath
+            LastADBFrameTick := savedFrameTick
+            if FileExist(timerFramePath)
+                try FileDelete(timerFramePath)
+        }
     }
 }
 SaveRegionToPNG(x, y, w, h, filepath) {
@@ -3156,7 +3238,7 @@ class LiveADBFlowPrimitives {
         if !viewportState.Ok
             throw Error(viewportState.Message)
         if IsStarting
-            InactivityRecovery.Probe()
+            InactivityRecovery.Probe(true)
         return true
     }
 
@@ -3357,6 +3439,7 @@ class LiveADBFlowPrimitives {
         if (village != "main" && village != "builder")
             throw Error("Completed attack village must be main or builder.")
         SessionCompletedAttacks += 1
+        InactivityRecovery.MarkProgress()
         LogMessage(
             "Session completed attacks: " SessionCompletedAttacks
                 " (latest: " village ")."
@@ -3405,6 +3488,7 @@ class LiveADBFlowPrimitives {
 
     StopBot() {
         global IsRunning, IsBBRunning
+        InactivityRecovery.Disarm()
         StopHabumiWatchdog()
         IsRunning := false
         IsBBRunning := false
@@ -3426,11 +3510,16 @@ FindReloadActionFromADBFrame(frame) {
     viewport := GetADBClientViewportRect()
 
     cardCheck := IsErrorCardColorMatch(framePath, viewport.x, viewport.y, viewport.width, viewport.height)
+    allowFallbackOCR := frame.HasOwnProp("skipColorGate") && frame.skipColorGate
     if !cardCheck.isMatch {
-        LogMessage("Reconnect card check: center color #191C1E matched " cardCheck.count "/" cardCheck.total " points; no error popup card (safe skip).")
-        return false
+        if !allowFallbackOCR {
+            LogMessage("Reconnect card check: center color #191C1E matched " cardCheck.count "/" cardCheck.total " points; no error popup card (safe skip).")
+            return false
+        }
+        LogMessage("Reconnect card check: center color #191C1E matched " cardCheck.count "/" cardCheck.total " points; running strict fallback OCR.")
+    } else {
+        LogMessage("Reconnect card check: center color #191C1E matched " cardCheck.count "/" cardCheck.total " points; error popup card DETECTED. Running OCR...")
     }
-    LogMessage("Reconnect card check: center color #191C1E matched " cardCheck.count "/" cardCheck.total " points; error popup card DETECTED. Running OCR...")
 
     searchX := Round(viewport.x + viewport.width * ReconnectCropLeftRatio)
     searchY := Round(viewport.y + viewport.height * ReconnectCropTopRatio)
@@ -3450,36 +3539,51 @@ FindReloadActionFromADBFrame(frame) {
             searchH,
             imagePath
         )
-        ocrScale := 1.5
-        result := OCR.FromFile(imagePath, {scale: ocrScale})
-        for word in result.Words {
-            normalizedWord := NormalizeOCRFromFileWord(word, ocrScale)
-            if !IsExplicitReloadActionText(normalizedWord.text)
-                continue
-            ; Ignore instructions in the dialog body. Only tap a recovery
-            ; action in the lower half of the card during periodic checks.
-            if frame.HasOwnProp("inactivity") && frame.inactivity
-                && !IsInactivityAction(normalizedWord, adbCrop.height)
-                continue
-            adbX := adbCrop.x + normalizedWord.x + normalizedWord.w / 2
-            adbY := adbCrop.y + normalizedWord.y + normalizedWord.h / 2
-            clientPoint := ADBFramePointToClient(
-                adbCrop,
-                normalizedWord.x + normalizedWord.w / 2,
-                normalizedWord.y + normalizedWord.h / 2
-            )
-            actionName := Trim(normalizedWord.text, " `t`r`n")
-            LogMessage(
-                "Reconnect OCR: explicit action '" actionName
-                    "' at ADB (" Round(adbX) ", " Round(adbY)
-                    ") and client (" clientPoint.x ", " clientPoint.y ")."
-            )
-            return {
-                name: actionName,
-                adbX: adbX,
-                adbY: adbY,
-                x: clientPoint.x,
-                y: clientPoint.y
+        strictMode := !cardCheck.isMatch || (frame.HasOwnProp("inactivity") && frame.inactivity)
+        ocrPasses := [{scale: 1.5, monochrome: 0}, {scale: 2.0, monochrome: 115}]
+        if cardCheck.isMatch
+            ocrPasses.Push({scale: 2.5, monochrome: 150})
+        for pass in ocrPasses {
+            ocrScale := pass.scale
+            ocrOpts := pass.monochrome > 0 ? {scale: ocrScale, monochrome: pass.monochrome} : {scale: ocrScale}
+            result := OCR.FromFile(imagePath, ocrOpts)
+            prevWord := 0
+            for word in result.Words {
+                normalizedWord := NormalizeOCRFromFileWord(word, ocrScale)
+                candidates := [normalizedWord]
+                if IsObject(prevWord) {
+                    pairedWord := CombineReloadWordPair(prevWord, normalizedWord)
+                    if IsObject(pairedWord)
+                        candidates.Push(pairedWord)
+                }
+                prevWord := normalizedWord
+                for candidate in candidates {
+                    matched := strictMode
+                        ? IsInactivityAction(candidate, adbCrop.height)
+                        : IsExplicitReloadActionText(candidate.text)
+                    if !matched
+                        continue
+                    adbX := adbCrop.x + candidate.x + candidate.w / 2
+                    adbY := adbCrop.y + candidate.y + candidate.h / 2
+                    clientPoint := ADBFramePointToClient(
+                        adbCrop,
+                        candidate.x + candidate.w / 2,
+                        candidate.y + candidate.h / 2
+                    )
+                    actionName := Trim(candidate.text, " `t`r`n")
+                    LogMessage(
+                        "Reconnect OCR: explicit action '" actionName
+                            "' at ADB (" Round(adbX) ", " Round(adbY)
+                            ") and client (" clientPoint.x ", " clientPoint.y ")."
+                    )
+                    return {
+                        name: actionName,
+                        adbX: adbX,
+                        adbY: adbY,
+                        x: clientPoint.x,
+                        y: clientPoint.y
+                    }
+                }
             }
         }
         LogMessage("Reconnect OCR: no explicit Reload/Retry action found.")
@@ -3561,10 +3665,16 @@ StartBotLoop() {
                     operations.Do("return_main_home")
                 } catch as recoveryError {
                     LogMessage("Recovery could not return home: " recoveryError.Message)
+                    if InactivityRecovery.HandleFailure("Main Village recovery", recoveryError.Message)
+                        break
                     IsRunning := false
                     StatusText.Value := "Status: Recovery Failed"
                 }
             } catch as err {
+                if BotRunGuard.Cancelled
+                    break
+                if BotRunGuard.ReloadRequested || InactivityRecovery.PendingRestart
+                    break
                 if !IsRunning
                     break
                 if err is GameReloadedError {
@@ -3579,10 +3689,8 @@ StartBotLoop() {
                 } catch as recoveryError {
                     LogMessage("Habumi recovery failed: " recoveryError.Message)
                 }
-                if InactivityRecovery.Probe() {
-                    InactivityRecovery.Restart()
+                if InactivityRecovery.HandleFailure("Main Village", err.Message)
                     break
-                }
                 if IsRunning
                     LogMessage("Main Village flow stopped: " err.Message)
                 StatusText.Value := "Status: Error (see activity log)"
@@ -3590,11 +3698,15 @@ StartBotLoop() {
             }
         }
         if !IsBBRunning {
-            if !InStr(StatusText.Value, "Failed") && !InStr(StatusText.Value, "Error")
-                StatusText.Value := "Status: Idle"
-            StartBtn.Enabled := true
-            PauseBtn.Enabled := false
-            LogMessage("Main Village flow ended.")
+            if InactivityRecovery.PendingRestart {
+                LogMessage("Main Village flow paused for automatic recovery.")
+            } else {
+                if !InStr(StatusText.Value, "Failed") && !InStr(StatusText.Value, "Error")
+                    StatusText.Value := "Status: Idle"
+                StartBtn.Enabled := true
+                PauseBtn.Enabled := false
+                LogMessage("Main Village flow ended.")
+            }
         } else {
             LogMessage("Main Village flow handed control to Builder Base.")
         }
@@ -3833,14 +3945,14 @@ FlowClearTap() {
 }
 
 SafeSleep(ms) {
-    global IsRunning, IsBBRunning
+    global IsRunning, IsBBRunning, IsStarting
     deadline := A_TickCount + ms
     while (remaining := deadline - A_TickCount) > 0 {
-        if !(IsRunning || IsBBRunning)
+        if BotRunGuard.Cancelled || BotRunGuard.ReloadRequested || !(IsRunning || IsBBRunning || IsStarting)
             return false
         Sleep Min(25, remaining)
     }
-    return (IsRunning || IsBBRunning)
+    return !BotRunGuard.Cancelled && !BotRunGuard.ReloadRequested && (IsRunning || IsBBRunning || IsStarting)
 }
 
 SafeFlowWait(intendedDelayMs) {
@@ -4108,8 +4220,13 @@ RunBuilderBaseLoop() {
         flow.RunLoop()
     } catch ClashAppRecoveredError as err {
         LogMessage(err.Message)
-        SetTimer(UnifiedStart, -100)
+        if !InactivityRecovery.ScheduleRestart(100, "Builder Base app recovered")
+            StatusText.Value := "Status: Recovery Failed"
     } catch as err {
+        if BotRunGuard.Cancelled
+            return
+        if BotRunGuard.ReloadRequested || InactivityRecovery.PendingRestart
+            return
         if !IsBBRunning
             return
         if err is GameReloadedError {
@@ -4119,16 +4236,14 @@ RunBuilderBaseLoop() {
         try {
             if RecoverHabumiAfterFlowError() {
                 LogMessage("Habumi recovered; restarting Builder Base startup.")
-                SetTimer(UnifiedStart, -100)
+                InactivityRecovery.ScheduleRestart(100, "Habumi Builder Base recovery")
                 return
             }
         } catch as recoveryError {
             LogMessage("Habumi recovery failed: " recoveryError.Message)
         }
-        if InactivityRecovery.Probe() {
-            InactivityRecovery.Restart()
+        if InactivityRecovery.HandleFailure("Builder Base", err.Message)
             return
-        }
         StatusText.Value := "Status: Error (see activity log)"
         LogMessage(
             "Builder Base loop failed: " err.Message
@@ -4138,10 +4253,14 @@ RunBuilderBaseLoop() {
         LogMessage("--- Builder Base Loop Stopped ---")
         IsBBRunning := false
         if !IsRunning {
-            if !InStr(StatusText.Value, "Error")
-                StatusText.Value := "Status: Stopped"
-            StartBtn.Enabled := true
-            PauseBtn.Enabled := false
+            if InactivityRecovery.PendingRestart {
+                LogMessage("Builder Base flow paused for automatic recovery.")
+            } else {
+                if !InStr(StatusText.Value, "Error") && !InStr(StatusText.Value, "Failed")
+                    StatusText.Value := "Status: Stopped"
+                StartBtn.Enabled := true
+                PauseBtn.Enabled := false
+            }
         } else {
             LogMessage("Builder Base flow handed control to Main Village.")
         }
@@ -4638,6 +4757,16 @@ UnifiedStart() {
     guard := BotRunGuard()
     resume := InactivityRecovery.Resume
     InactivityRecovery.Resume := false
+    if resume && (BotRunGuard.Cancelled || !InactivityRecovery.SessionActive)
+        return
+    if resume && !IsSelectedEmulatorOpen() {
+        LogMessage("Emulator app is closed; stopping automatic recovery.")
+        InactivityRecovery.Disarm()
+        StopSupervisedSessionUI("Status: Idle")
+        return
+    }
+    if !resume
+        InactivityRecovery.Arm()
     IsStarting := true
     StatusText.Value := "Status: Starting"
     StartBtn.Enabled := false
@@ -4645,7 +4774,7 @@ UnifiedStart() {
     try {
         StartHabumiWatchdog()
         WaitForHabumiWatchdog(false)
-        if !IsStarting
+        if !IsStarting || BotRunGuard.Cancelled || BotRunGuard.ReloadRequested
             throw Error("Startup cancelled.")
         if !resume {
             hours := Integer(DDHours.Text)
@@ -4665,9 +4794,18 @@ UnifiedStart() {
         }
         operations := CreateADBMainFlowSections(LiveADBFlowPrimitives())
         ADBRefactorFlowAPI.RunStartup(operations, state)
+        InactivityRecovery.MarkProgress()
     } catch as err {
-        if !IsStarting {
+        if !IsStarting || BotRunGuard.Cancelled {
             LogMessage("Startup cancelled.")
+            return
+        }
+        if BotRunGuard.ReloadRequested || InactivityRecovery.PendingRestart {
+            LogMessage("Startup deferred for scheduled reconnect recovery.")
+            return
+        }
+        if InactivityRecovery.HandleFailure("Startup", err.Message) {
+            LogMessage("Startup interrupted (" err.Message "); automatic recovery scheduled.")
             return
         }
         IsRunning := false
@@ -4676,6 +4814,7 @@ UnifiedStart() {
         StartBtn.Enabled := true
         PauseBtn.Enabled := false
         StopHabumiWatchdog()
+        InactivityRecovery.Disarm()
         LogMessage("Startup flow stopped: " err.Message)
     } finally {
         IsStarting := false

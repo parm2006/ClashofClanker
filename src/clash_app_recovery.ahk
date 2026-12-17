@@ -78,3 +78,15 @@ EnsureClashAppForeground(serial, wait := 0) {
             StatusText.Value := previousStatus
     }
 }
+
+ForceRestartClashApp(serial := "", wait := 0) {
+    global ADB_TARGET_PACKAGE
+    if (serial == "")
+        serial := GetSelectedADBSerial()
+    if !IsObject(wait)
+        wait := Sleep
+    LogMessage("Escalating recovery: force-stopping and relaunching Clash of Clans.")
+    RunADB('-s ' QuoteADBArgument(serial) ' shell am force-stop ' ADB_TARGET_PACKAGE, true)
+    wait.Call(2000)
+    return EnsureClashAppForeground(serial, wait)
+}

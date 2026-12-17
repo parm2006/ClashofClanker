@@ -11,10 +11,13 @@ GetLiveMainCycleState() {
 class BotRunGuard {
     static Active := 0
     static Cancelled := false
+    static ReloadRequested := false
 
     __New() {
-        if !BotRunGuard.Active
+        if !BotRunGuard.Active {
             BotRunGuard.Cancelled := false
+            BotRunGuard.ReloadRequested := false
+        }
         BotRunGuard.Active += 1
     }
 
@@ -25,6 +28,8 @@ class BotRunGuard {
     static Check() {
         if this.Active && this.Cancelled
             throw Error("Bot paused.")
+        if this.Active && this.ReloadRequested
+            throw Error("Game reloaded by reconnect timer.")
     }
 }
 
@@ -51,7 +56,7 @@ RunADBProcess(command, timeoutSeconds := 24) {
                 break
             if (waitResult != 258)
                 throw Error("Could not wait for ADB process. Windows error " A_LastError ".")
-            cancelled := BotRunGuard.Active && BotRunGuard.Cancelled
+            cancelled := BotRunGuard.Active && (BotRunGuard.Cancelled || BotRunGuard.ReloadRequested)
             if (cancelled || A_TickCount >= deadline) {
                 ; Only kill the process tree created by this call; never the shared ADB server.
                 RunWait('"' A_WinDir '\System32\taskkill.exe" /PID ' processId ' /T /F', A_ScriptDir, "Hide")
