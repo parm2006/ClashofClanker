@@ -124,59 +124,179 @@ def run_hammer_match(img_path, client_height):
     else:
         print(f"FAILED (Best Match Score: {best_val:.2f})")
 
-def binary_template_match(region, template, whole_region=False):
-    if region.shape[0] < template.shape[0] or region.shape[1] < template.shape[1]:
-        return 0.0, (0, 0)
-    region = region.astype(np.float32)
-    template = template.astype(np.float32)
-    intersection = cv2.matchTemplate(region, template, cv2.TM_CCORR)
-    foreground = float(region.sum()) if whole_region else cv2.matchTemplate(region, np.ones_like(template), cv2.TM_CCORR)
-    union = foreground + float(template.sum()) - intersection
-    scores = intersection / np.maximum(union, 1.0)
-    _, score, _, location = cv2.minMaxLoc(scores)
-    return score, location
+TARGET_GLYPH_HEIGHT = 20
+
+
+def _tight_normalize_template(mask):
+    ys, xs = np.where(mask > 0)
+    if len(ys) == 0:
+        return mask
+    tight = mask[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+    th, tw = tight.shape
+    if th == TARGET_GLYPH_HEIGHT:
+        return tight.copy()
+    nw = max(1, round(tw * TARGET_GLYPH_HEIGHT / th))
+    interp = cv2.INTER_AREA if th > TARGET_GLYPH_HEIGHT else cv2.INTER_CUBIC
+    resized = cv2.resize(tight * 255, (nw, TARGET_GLYPH_HEIGHT), interpolation=interp)
+    return (resized >= 128).astype(np.uint8)
+
+
+def _glyph_iou(comp_mask, tmpl):
+    ch, cw = comp_mask.shape
+    if ch == 0 or cw == 0:
+        return 0.0
+    nw = max(1, round(cw * TARGET_GLYPH_HEIGHT / ch))
+    tw = tmpl.shape[1]
+    if abs(nw - tw) > max(6, round(tw * 0.65)):
+        return 0.0
+    interp = cv2.INTER_AREA if ch > TARGET_GLYPH_HEIGHT else cv2.INTER_CUBIC
+    scaled = (cv2.resize(comp_mask * 255, (nw, TARGET_GLYPH_HEIGHT), interpolation=interp) >= 128).astype(np.uint8)
+    t_ones = float(tmpl.sum())
+    s_ones = float(scaled.sum())
+    if t_ones == 0.0 or s_ones == 0.0:
+        return 0.0
+    canvas_w = max(nw, tw) + 4
+    canvas_h = TARGET_GLYPH_HEIGHT + 4
+    t_canvas = np.zeros((canvas_h, canvas_w), dtype=np.uint8)
+    tx0 = (canvas_w - tw) // 2
+    t_canvas[2:2 + TARGET_GLYPH_HEIGHT, tx0:tx0 + tw] = tmpl
+    sx_base = (canvas_w - nw) // 2
+    best = 0.0
+    for dy in (-1, 0, 1):
+        sy0 = 2 + dy
+        for dx in (-2, -1, 0, 1, 2):
+            sx0 = sx_base + dx
+            if sx0 < 0 or sx0 + nw > canvas_w or sy0 < 0 or sy0 + TARGET_GLYPH_HEIGHT > canvas_h:
+                continue
+            inter = float((t_canvas[sy0:sy0 + TARGET_GLYPH_HEIGHT, sx0:sx0 + nw] & scaled).sum())
+            score = inter / (s_ones + t_ones - inter)
+            if score > best:
+                best = score
+    return best
+
+
+def _extract_side_glyph(mask, labels, slash_lbl, sx, sy, sw, sh, side):
+    h, w = mask.shape
+    y_pad = max(2, round(sh * 0.12))
+    y0 = max(0, sy - y_pad)
+    y1 = min(h, sy + sh + y_pad)
+    if side == "left":
+        x0 = max(0, sx - round(sh * 1.25))
+        x1 = min(w, sx + round(sw * 0.35))
+    else:
+        x0 = max(0, sx + round(sw * 0.65))
+        x1 = min(w, sx + sw + round(sh * 1.25))
+    if x1 <= x0 or y1 <= y0:
+        return None
+    sub = ((mask[y0:y1, x0:x1] > 0) & (labels[y0:y1, x0:x1] != slash_lbl)).astype(np.uint8)
+    num, slbls, sstats, _ = cv2.connectedComponentsWithStats(sub, connectivity=8)
+    parts = []
+    min_part_h = max(4, round(sh * 0.50))
+    for lbl in range(1, num):
+        px, py, pw, ph, area = sstats[lbl]
+        if ph < min_part_h or area < 6:
+            continue
+        parts.append((px, py, pw, ph, lbl))
+    if not parts:
+        return None
+    if side == "left":
+        parts.sort(key=lambda p: -(p[0] + p[2]))
+    else:
+        parts.sort(key=lambda p: p[0])
+    chosen = [parts[0]]
+    min_x, max_x = parts[0][0], parts[0][0] + parts[0][2]
+    max_gap = max(3, round(sh * 0.22))
+    max_width = round(sh * 1.15)
+    for part in parts[1:]:
+        px0, px1 = part[0], part[0] + part[2]
+        gap = (min_x - px1) if side == "left" else (px0 - max_x)
+        new_w = max(max_x, px1) - min(min_x, px0)
+        if gap <= max_gap and new_w <= max_width:
+            chosen.append(part)
+            min_x = min(min_x, px0)
+            max_x = max(max_x, px1)
+    glyph = np.zeros_like(sub)
+    for part in chosen:
+        glyph[slbls == part[4]] = 1
+    ys, xs = np.where(glyph > 0)
+    if len(ys) == 0:
+        return None
+    return glyph[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
 
 
 def read_fraction_ocr(img, mode):
     if mode not in ("builders", "lab"):
         raise ValueError("Unsupported fraction mode: " + mode)
+    if img is None or img.shape[0] == 0 or img.shape[1] == 0:
+        return None
     template_dir = os.path.join(PROJECT_ROOT, "OCRimages", "cropped images")
     templates = {}
     for name in ["slash"] + [str(digit) for digit in range(8)]:
         template = cv2.imread(os.path.join(template_dir, name + ".png"), cv2.IMREAD_UNCHANGED)
         if template is None or template.ndim != 3 or template.shape[2] != 4:
             raise ValueError("Missing alpha template: " + name)
-        templates[name] = (template[:, :, 3] > 128).astype(np.uint8)
+        templates[name] = _tight_normalize_template((template[:, :, 3] > 128).astype(np.uint8))
+
+    h0, w0 = img.shape[:2]
+    if h0 < 56:
+        scale = 56.0 / h0
+        work = cv2.resize(img, (max(1, round(w0 * scale)), 56), interpolation=cv2.INTER_CUBIC)
+    else:
+        work = img
+    h, w = work.shape[:2]
+    gray = cv2.cvtColor(work, cv2.COLOR_BGR2GRAY)
+    contrast = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(4, 4)).apply(gray)
+    # Counts are white; suppress colored portraits, hammer art and overlay borders.
+    neutral = cv2.cvtColor(work, cv2.COLOR_BGR2HSV)[:, :, 1] <= 90
+    free_digits = range(3) if mode == "lab" else range(8)
+    total_digits = range(1, 3) if mode == "lab" else range(1, 8)
+    min_slash_h = max(8, round(h * 0.22))
+    max_slash_h = round(h * 0.85)
 
     best = None
-    for target_height in ([36, 44, 32, 40, 48, 52, 56] if mode == "builders" else [44, 36, 32, 40, 48, 52, 56]):
-        scale = target_height / img.shape[0]
-        resized = cv2.resize(img, (max(1, round(img.shape[1] * scale)), target_height), interpolation=cv2.INTER_LANCZOS4)
-        gray = cv2.cvtColor(resized, cv2.COLOR_BGR2GRAY)
-        contrast = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(4, 4)).apply(gray)
-        # Counts are white; suppress colored portraits, hammer art and overlay borders.
-        neutral = cv2.cvtColor(resized, cv2.COLOR_BGR2HSV)[:, :, 1] <= 90
-        for variant, source in [("grayscale", gray), ("contrast", contrast)]:
-            for threshold in [150, 170, 130, 190, 210]:
-                mask = ((source >= threshold) & neutral).astype(np.uint8)
-                mask[:round(target_height * 0.10), :] = 0
-                slash_score, (slash_x, _) = binary_template_match(mask, templates["slash"])
-                if slash_score < 0.30:
+    for variant, source in [("grayscale", gray), ("contrast", contrast)]:
+        for threshold in [210, 190, 170, 150, 130]:
+            mask = ((source >= threshold) & neutral).astype(np.uint8)
+            num, labels, stats, centroids = cv2.connectedComponentsWithStats(mask, connectivity=8)
+            for lbl in range(1, num):
+                sx, sy, sw, sh, _ = stats[lbl]
+                if sh < min_slash_h or sh > max_slash_h:
                     continue
-                slash_width = templates["slash"].shape[1]
-                left = mask[:, max(0, slash_x - 32):min(mask.shape[1], slash_x + 3)]
-                right = mask[:, max(0, slash_x + slash_width - 7):min(mask.shape[1], slash_x + slash_width + 32)]
-                free_digits = range(3) if mode == "lab" else range(8)
-                total_digits = range(1, 3) if mode == "lab" else range(1, 8)
-                free, free_score = max(((digit, binary_template_match(left, templates[str(digit)], whole_region=True)[0]) for digit in free_digits), key=lambda item: item[1])
-                total, total_score = max(((digit, binary_template_match(right, templates[str(digit)], whole_region=True)[0]) for digit in total_digits), key=lambda item: item[1])
-                if free_score <= 0.30 or total_score <= 0.30 or free > total:
+                if sw < 4 or sw > round(sh * 1.10):
                     continue
-                score = slash_score + free_score + total_score
+                cx = float(centroids[lbl][0])
+                if cx < w * 0.18 or cx > w * 0.82:
+                    continue
+                smask = (labels[sy:sy + sh, sx:sx + sw] == lbl).astype(np.uint8)
+                slash_score = _glyph_iou(smask, templates["slash"])
+                if slash_score < 0.45:
+                    continue
+                lglyph = _extract_side_glyph(mask, labels, lbl, sx, sy, sw, sh, "left")
+                rglyph = _extract_side_glyph(mask, labels, lbl, sx, sy, sw, sh, "right")
+                if lglyph is None or rglyph is None:
+                    continue
+                free, free_score = max(
+                    ((digit, _glyph_iou(lglyph, templates[str(digit)])) for digit in free_digits),
+                    key=lambda item: item[1],
+                )
+                total, total_score = max(
+                    ((digit, _glyph_iou(rglyph, templates[str(digit)])) for digit in total_digits),
+                    key=lambda item: item[1],
+                )
+                if free_score < 0.45 or total_score < 0.45 or free > total:
+                    continue
+                center_penalty = abs(cx - w * 0.5) / w * 0.15
+                score = slash_score + free_score + total_score - center_penalty
                 if best is None or score > best["score"]:
-                    best = {"free": free, "total": total, "score": score,
-                            "variant": variant, "threshold": threshold,
-                            "height": target_height, "mask": mask * 255}
+                    best = {
+                        "free": free,
+                        "total": total,
+                        "score": score,
+                        "variant": variant,
+                        "threshold": threshold,
+                        "height": h,
+                        "mask": mask * 255,
+                    }
     return best
 
 

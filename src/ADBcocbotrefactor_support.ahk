@@ -1140,7 +1140,9 @@ class ADBRefactorFlowController {
         operations.Do("reset_main_viewport")
         village := operations.Do("detect_village")
         if (village != "main" && village != "builder") {
-            operations.Do("wait", 2000)
+            operations.Do("log", "Startup: village not detected yet; running fallback clear tap above Shop.")
+            operations.Do("clear_tap_fallback")
+            operations.Do("wait", 1500)
             village := operations.Do("detect_village")
         }
         if (village == "main") {
@@ -1174,7 +1176,9 @@ class ADBRefactorFlowController {
         operations.Do("reset_main_viewport")
         village := operations.Do("detect_village")
         if (village != "main") {
-            operations.Do("wait", 2000)
+            operations.Do("log", "Home stage: Main Village not detected yet; running fallback clear tap above Shop.")
+            operations.Do("clear_tap_fallback")
+            operations.Do("wait", 1500)
             village := operations.Do("detect_village")
         }
         if (village != "main")

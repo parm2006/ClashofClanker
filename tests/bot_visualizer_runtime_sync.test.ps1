@@ -18,7 +18,7 @@ $sharedBehavior = @(
     'ReadBuilderAvailabilityFromADBFrame', 'ReadLabAvailabilityFromADBFrame',
     'FindFlowSuggestedUpgrade', 'ReadResourceThresholdsFromADBFrame', 'IsDarkElixirBarFilled', 'ReadLootValueFromADBFrame', 'ReadLootFromADBFrame',
     'FindTemplateUpgradeButton', 'DeployTroopLine', 'DeploySinglePoint',
-    'ConfiguredTroopCounts', 'RunADBInteractionCommand', 'DeployShiftedSpellLine', 'SelectBattleSlot', 'SendKey', 'CloseDrawer', 'FlowClearTap', 'DetectVillageFromADBFrame',
+    'ConfiguredTroopCounts', 'RunADBInteractionCommand', 'DeployShiftedSpellLine', 'SelectBattleSlot', 'SendKey', 'CloseDrawer', 'FlowClearTap', 'FlowClearTapFallback', 'DetectVillageFromADBFrame',
     'LiveADBFlowPrimitives', 'LiveBuilderBasePrimitives', 'AnalyzeLiveBuilderBaseThreeStars', 'StartBotLoop', 'RunBuilderBaseLoop'
 )
 foreach ($name in $sharedBehavior) {
@@ -27,9 +27,13 @@ foreach ($name in $sharedBehavior) {
     }
 }
 $clear = Get-RuntimeBlock $main 'FlowClearTap'
-if (!$clear.Contains('viewport.height * .373') -or $clear.Contains('WarLogo') -or
-    ([regex]::Matches($clear, 'RunADBTapAt\(')).Count -ne 1) {
-    throw 'Use one clear tap between the resource bars and Shop.'
+if (!$clear.Contains('viewport.x + 1, viewport.y + 1') -or !$clear.Contains('IsBuildingDrawerOpen') -or
+    $clear.Contains('WarLogo') -or ([regex]::Matches($clear, 'RunADBTapAt\(')).Count -ne 2) {
+    throw 'FlowClearTap must tap top-left of viewport twice and close any open builder drawer.'
+}
+$clearFallback = Get-RuntimeBlock $main 'FlowClearTapFallback'
+if (!$clearFallback.Contains('viewport.height * .52') -or !$clearFallback.Contains('IsBuildingDrawerOpen')) {
+    throw 'FlowClearTapFallback must close any open drawer and tap the fallback grass gap above Shop.'
 }
 $support = Get-Content -Raw (Join-Path $PSScriptRoot '..\src\ADBcocbotrefactor_support.ahk')
 $manual = Get-Content -Raw (Join-Path $PSScriptRoot '..\src\visualizer_manual_actions.ahk')

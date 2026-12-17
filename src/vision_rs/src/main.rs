@@ -221,6 +221,8 @@ fn run_upgrade_contrast(img_path: &str) -> Result<(), String> {
     Ok(())
 }
 
+const TARGET_GLYPH_HEIGHT: usize = 20;
+
 struct BinaryMask {
     w: usize,
     h: usize,
@@ -234,94 +236,272 @@ impl BinaryMask {
         Self { w, h, data, ones }
     }
 
-    fn crop(&self, x0: usize, x1: usize) -> Self {
-        let x0 = x0.min(self.w);
-        let x1 = x1.min(self.w);
-        if x1 <= x0 {
-            return Self::from_vec(0, self.h, Vec::new());
-        }
-        let cw = x1 - x0;
-        let mut data = Vec::with_capacity(cw * self.h);
+    fn tight_crop(&self) -> Option<Self> {
+        let mut min_x = self.w;
+        let mut max_x = 0usize;
+        let mut min_y = self.h;
+        let mut max_y = 0usize;
+        let mut any = false;
         for y in 0..self.h {
             let row = y * self.w;
-            data.extend_from_slice(&self.data[row + x0..row + x1]);
-        }
-        Self::from_vec(cw, self.h, data)
-    }
-
-    fn integral(&self) -> Vec<u32> {
-        let stride = self.w + 1;
-        let mut sat = vec![0u32; (self.h + 1) * stride];
-        for y in 0..self.h {
-            let mut row_sum = 0u32;
-            let src_row = y * self.w;
-            let prev_row = y * stride;
-            let cur_row = (y + 1) * stride;
             for x in 0..self.w {
-                row_sum += self.data[src_row + x] as u32;
-                sat[cur_row + x + 1] = sat[prev_row + x + 1] + row_sum;
+                if self.data[row + x] != 0 {
+                    any = true;
+                    min_x = min_x.min(x);
+                    max_x = max_x.max(x);
+                    min_y = min_y.min(y);
+                    max_y = max_y.max(y);
+                }
             }
         }
-        sat
+        if !any {
+            return None;
+        }
+        let cw = max_x - min_x + 1;
+        let ch = max_y - min_y + 1;
+        let mut out = Vec::with_capacity(cw * ch);
+        for y in min_y..=max_y {
+            let row = y * self.w;
+            out.extend_from_slice(&self.data[row + min_x..=row + max_x]);
+        }
+        Some(Self::from_vec(cw, ch, out))
+    }
+
+    fn resize_to_height(&self, target_h: usize) -> Self {
+        if self.h == 0 || self.w == 0 || target_h == 0 {
+            return Self::from_vec(0, 0, Vec::new());
+        }
+        let target_w = ((self.w as f32 * target_h as f32 / self.h as f32).round().max(1.0)) as usize;
+        if self.h == target_h && self.w == target_w {
+            return Self::from_vec(self.w, self.h, self.data.clone());
+        }
+        let mut gray = GrayImage::new(self.w as u32, self.h as u32);
+        for (dst, &src) in gray.as_mut().iter_mut().zip(self.data.iter()) {
+            *dst = if src != 0 { 255 } else { 0 };
+        }
+        let filter = if self.h > target_h {
+            imageops::FilterType::Triangle
+        } else {
+            imageops::FilterType::CatmullRom
+        };
+        let resized = imageops::resize(&gray, target_w as u32, target_h as u32, filter);
+        let data: Vec<u8> = resized.as_raw().iter().map(|&v| if v >= 128 { 1 } else { 0 }).collect();
+        Self::from_vec(target_w, target_h, data)
     }
 }
 
-fn binary_template_match(region: &BinaryMask, tmpl: &BinaryMask, whole_region: bool) -> (f32, (usize, usize)) {
-    if region.h < tmpl.h || region.w < tmpl.w || tmpl.w == 0 || tmpl.h == 0 {
-        return (0.0, (0, 0));
-    }
-    let out_w = region.w - tmpl.w + 1;
-    let out_h = region.h - tmpl.h + 1;
+struct ComponentStat {
+    label: u32,
+    x: usize,
+    y: usize,
+    w: usize,
+    h: usize,
+    area: usize,
+    cx: f32,
+}
 
-    let active_pts: Vec<(usize, usize)> = (0..tmpl.h)
-        .flat_map(|dy| {
-            let row = dy * tmpl.w;
-            (0..tmpl.w).filter_map(move |dx| {
-                if tmpl.data[row + dx] != 0 {
-                    Some((dx, dy))
-                } else {
-                    None
+fn connected_components_8(mask: &BinaryMask) -> (Vec<u32>, Vec<ComponentStat>) {
+    let w = mask.w;
+    let h = mask.h;
+    let mut labels = vec![0u32; w * h];
+    let mut stats = Vec::new();
+    let mut stack: Vec<(usize, usize)> = Vec::new();
+    let mut next_label = 0u32;
+
+    for y in 0..h {
+        for x in 0..w {
+            let idx = y * w + x;
+            if mask.data[idx] == 0 || labels[idx] != 0 {
+                continue;
+            }
+            next_label += 1;
+            labels[idx] = next_label;
+            stack.push((x, y));
+
+            let mut min_x = x;
+            let mut max_x = x;
+            let mut min_y = y;
+            let mut max_y = y;
+            let mut area = 0usize;
+            let mut sum_x = 0usize;
+
+            while let Some((px, py)) = stack.pop() {
+                area += 1;
+                sum_x += px;
+                min_x = min_x.min(px);
+                max_x = max_x.max(px);
+                min_y = min_y.min(py);
+                max_y = max_y.max(py);
+
+                let y_lo = py.saturating_sub(1);
+                let y_hi = (py + 1).min(h - 1);
+                let x_lo = px.saturating_sub(1);
+                let x_hi = (px + 1).min(w - 1);
+                for ny in y_lo..=y_hi {
+                    let row = ny * w;
+                    for nx in x_lo..=x_hi {
+                        let nidx = row + nx;
+                        if mask.data[nidx] != 0 && labels[nidx] == 0 {
+                            labels[nidx] = next_label;
+                            stack.push((nx, ny));
+                        }
+                    }
                 }
-            })
-        })
-        .collect();
-
-    let sat = if whole_region { None } else { Some(region.integral()) };
-    let sat_stride = region.w + 1;
-
-    let mut best_score = -1.0f32;
-    let mut best_loc = (0usize, 0usize);
-
-    for oy in 0..out_h {
-        for ox in 0..out_w {
-            let mut inter = 0u32;
-            for &(dx, dy) in &active_pts {
-                inter += region.data[(oy + dy) * region.w + (ox + dx)] as u32;
             }
-            let inter_f = inter as f32;
-            let fg = if let Some(ref s) = sat {
-                let y0 = oy * sat_stride;
-                let y1 = (oy + tmpl.h) * sat_stride;
-                let x0 = ox;
-                let x1 = ox + tmpl.w;
-                (s[y1 + x1] + s[y0 + x0] - s[y1 + x0] - s[y0 + x1]) as f32
-            } else {
-                region.ones
-            };
-            let union = (fg + tmpl.ones - inter_f).max(1.0);
-            let score = inter_f / union;
-            if score > best_score {
-                best_score = score;
-                best_loc = (ox, oy);
-            }
+
+            stats.push(ComponentStat {
+                label: next_label,
+                x: min_x,
+                y: min_y,
+                w: max_x - min_x + 1,
+                h: max_y - min_y + 1,
+                area,
+                cx: sum_x as f32 / area as f32,
+            });
         }
     }
 
-    if best_score < 0.0 {
-        (0.0, (0, 0))
-    } else {
-        (best_score, best_loc)
+    (labels, stats)
+}
+
+fn glyph_iou(comp: &BinaryMask, tmpl: &BinaryMask) -> f32 {
+    if comp.h == 0 || comp.w == 0 || tmpl.h == 0 || tmpl.w == 0 {
+        return 0.0;
     }
+    let nw = ((comp.w as f32 * TARGET_GLYPH_HEIGHT as f32 / comp.h as f32).round().max(1.0)) as usize;
+    let tw = tmpl.w;
+    let max_diff = ((tw as f32 * 0.65).round() as usize).max(6);
+    if nw.abs_diff(tw) > max_diff {
+        return 0.0;
+    }
+    let scaled = comp.resize_to_height(TARGET_GLYPH_HEIGHT);
+    if tmpl.ones <= 0.0 || scaled.ones <= 0.0 {
+        return 0.0;
+    }
+    let canvas_w = scaled.w.max(tw) + 4;
+    let canvas_h = TARGET_GLYPH_HEIGHT + 4;
+    let mut t_canvas = vec![0u8; canvas_w * canvas_h];
+    let tx0 = (canvas_w - tw) / 2;
+    for y in 0..TARGET_GLYPH_HEIGHT {
+        let dst_row = (y + 2) * canvas_w + tx0;
+        let src_row = y * tw;
+        t_canvas[dst_row..dst_row + tw].copy_from_slice(&tmpl.data[src_row..src_row + tw]);
+    }
+    let sx_base = ((canvas_w - scaled.w) / 2) as isize;
+    let mut best = 0.0f32;
+    for dy in -1isize..=1 {
+        let sy0 = (2isize + dy) as usize;
+        if sy0 + TARGET_GLYPH_HEIGHT > canvas_h {
+            continue;
+        }
+        for dx in -2isize..=2 {
+            let sx0_i = sx_base + dx;
+            if sx0_i < 0 {
+                continue;
+            }
+            let sx0 = sx0_i as usize;
+            if sx0 + scaled.w > canvas_w {
+                continue;
+            }
+            let mut inter = 0u32;
+            for y in 0..TARGET_GLYPH_HEIGHT {
+                let t_row = (sy0 + y) * canvas_w + sx0;
+                let s_row = y * scaled.w;
+                for x in 0..scaled.w {
+                    inter += (t_canvas[t_row + x] & scaled.data[s_row + x]) as u32;
+                }
+            }
+            let inter_f = inter as f32;
+            let denom = (scaled.ones + tmpl.ones - inter_f).max(1.0);
+            let score = inter_f / denom;
+            if score > best {
+                best = score;
+            }
+        }
+    }
+    best
+}
+
+fn extract_side_glyph(
+    mask: &BinaryMask,
+    labels: &[u32],
+    slash: &ComponentStat,
+    is_left: bool,
+) -> Option<BinaryMask> {
+    let sh = slash.h;
+    let sw = slash.w;
+    let y_pad = ((sh as f32 * 0.12).round() as usize).max(2);
+    let y0 = slash.y.saturating_sub(y_pad);
+    let y1 = (slash.y + sh + y_pad).min(mask.h);
+    let (x0, x1) = if is_left {
+        (
+            slash.x.saturating_sub((sh as f32 * 1.25).round() as usize),
+            (slash.x + (sw as f32 * 0.35).round() as usize).min(mask.w),
+        )
+    } else {
+        (
+            (slash.x + (sw as f32 * 0.65).round() as usize).min(mask.w),
+            (slash.x + sw + (sh as f32 * 1.25).round() as usize).min(mask.w),
+        )
+    };
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    let sub_w = x1 - x0;
+    let sub_h = y1 - y0;
+    let mut sub_data = vec![0u8; sub_w * sub_h];
+    for y in 0..sub_h {
+        let src_row = (y0 + y) * mask.w;
+        let dst_row = y * sub_w;
+        for x in 0..sub_w {
+            let sidx = src_row + x0 + x;
+            if mask.data[sidx] != 0 && labels[sidx] != slash.label {
+                sub_data[dst_row + x] = 1;
+            }
+        }
+    }
+    let sub_mask = BinaryMask::from_vec(sub_w, sub_h, sub_data);
+    let (sub_labels, sub_stats) = connected_components_8(&sub_mask);
+    let min_part_h = ((sh as f32 * 0.50).round() as usize).max(4);
+    let mut parts: Vec<&ComponentStat> = sub_stats
+        .iter()
+        .filter(|p| p.h >= min_part_h && p.area >= 6)
+        .collect();
+    if parts.is_empty() {
+        return None;
+    }
+    if is_left {
+        parts.sort_by(|a, b| (b.x + b.w).cmp(&(a.x + a.w)));
+    } else {
+        parts.sort_by(|a, b| a.x.cmp(&b.x));
+    }
+    let mut chosen = vec![parts[0].label];
+    let mut min_x = parts[0].x;
+    let mut max_x = parts[0].x + parts[0].w;
+    let max_gap = ((sh as f32 * 0.22).round() as usize).max(3);
+    let max_width = (sh as f32 * 1.15).round() as usize;
+    for part in parts.iter().skip(1) {
+        let px0 = part.x;
+        let px1 = part.x + part.w;
+        let gap = if is_left {
+            min_x.saturating_sub(px1)
+        } else {
+            px0.saturating_sub(max_x)
+        };
+        let new_w = max_x.max(px1) - min_x.min(px0);
+        if gap <= max_gap && new_w <= max_width {
+            chosen.push(part.label);
+            min_x = min_x.min(px0);
+            max_x = max_x.max(px1);
+        }
+    }
+    let mut glyph_data = vec![0u8; sub_w * sub_h];
+    for i in 0..(sub_w * sub_h) {
+        if chosen.contains(&sub_labels[i]) {
+            glyph_data[i] = 1;
+        }
+    }
+    BinaryMask::from_vec(sub_w, sub_h, glyph_data).tight_crop()
 }
 
 struct FractionResult {
@@ -337,6 +517,10 @@ struct FractionResult {
 fn read_fraction_ocr(img: &RgbImage, mode: &str, root: &Path) -> Result<Option<FractionResult>, String> {
     if mode != "builders" && mode != "lab" {
         return Err(format!("Unsupported fraction mode: {}", mode));
+    }
+    let (src_w, src_h) = img.dimensions();
+    if src_w == 0 || src_h == 0 {
+        return Ok(None);
     }
     let template_dir = root.join("OCRimages").join("cropped images");
     let mut templates: HashMap<String, BinaryMask> = HashMap::new();
@@ -354,82 +538,101 @@ fn read_fraction_ocr(img: &RgbImage, mode: &str, root: &Path) -> Result<Option<F
             .pixels()
             .map(|p| if p.0[3] > 128 { 1 } else { 0 })
             .collect();
-        templates.insert(name, BinaryMask::from_vec(tw as usize, th as usize, data));
+        let raw = BinaryMask::from_vec(tw as usize, th as usize, data);
+        let norm = raw
+            .tight_crop()
+            .map(|t| t.resize_to_height(TARGET_GLYPH_HEIGHT))
+            .unwrap_or(raw);
+        templates.insert(name, norm);
     }
 
-    let heights: &[u32] = if mode == "builders" {
-        &[36, 44, 32, 40, 48, 52, 56]
+    let work: RgbImage = if src_h < 56 {
+        let scale = 56.0 / src_h as f32;
+        let nw = (src_w as f32 * scale).round().max(1.0) as u32;
+        imageops::resize(img, nw, 56, imageops::FilterType::CatmullRom)
     } else {
-        &[44, 36, 32, 40, 48, 52, 56]
+        img.clone()
     };
-    let (src_w, src_h) = img.dimensions();
-    if src_w == 0 || src_h == 0 {
-        return Ok(None);
+    let (work_w_u32, work_h_u32) = work.dimensions();
+    let w = work_w_u32 as usize;
+    let h = work_h_u32 as usize;
+    let gray = rgb_to_gray(&work);
+    let contrast = clahe_gray(&gray, 2.0, 4, 4);
+
+    // Neutral mask: HSV saturation <= 90 on 0..255 scale
+    let mut neutral = vec![0u8; w * h];
+    let raw_rgb = work.as_raw();
+    for i in 0..(w * h) {
+        let idx = i * 3;
+        let r = raw_rgb[idx];
+        let g = raw_rgb[idx + 1];
+        let b = raw_rgb[idx + 2];
+        let max_c = r.max(g).max(b);
+        let min_c = r.min(g).min(b);
+        let sat = if max_c == 0 {
+            0u32
+        } else {
+            ((max_c - min_c) as u32 * 255 + (max_c as u32 / 2)) / max_c as u32
+        };
+        if sat <= 90 {
+            neutral[i] = 1;
+        }
     }
 
-    let mut best: Option<FractionResult> = None;
     let slash_tmpl = &templates["slash"];
+    let free_max = if mode == "lab" { 3 } else { 8 };
+    let total_max = if mode == "lab" { 3 } else { 8 };
+    let min_slash_h = ((h as f32 * 0.22).round() as usize).max(8);
+    let max_slash_h = (h as f32 * 0.85).round() as usize;
+    let mut best: Option<FractionResult> = None;
 
-    for &target_height in heights {
-        let scale = target_height as f32 / src_h as f32;
-        let target_width = (src_w as f32 * scale).round().max(1.0) as u32;
-        let resized = imageops::resize(img, target_width, target_height, imageops::FilterType::Lanczos3);
-        let gray = rgb_to_gray(&resized);
-        let contrast = clahe_gray(&gray, 2.0, 4, 4);
-
-        let w = target_width as usize;
-        let h = target_height as usize;
-        // Neutral mask: HSV saturation <= 90 on 0..255 scale
-        let mut neutral = vec![0u8; w * h];
-        let raw_rgb = resized.as_raw();
-        for i in 0..(w * h) {
-            let idx = i * 3;
-            let r = raw_rgb[idx];
-            let g = raw_rgb[idx + 1];
-            let b = raw_rgb[idx + 2];
-            let max_c = r.max(g).max(b);
-            let min_c = r.min(g).min(b);
-            let sat = if max_c == 0 {
-                0u32
-            } else {
-                ((max_c - min_c) as u32 * 255 + (max_c as u32 / 2)) / max_c as u32
-            };
-            if sat <= 90 {
-                neutral[i] = 1;
+    for (variant, source) in [("grayscale", &gray), ("contrast", &contrast)] {
+        let src_raw = source.as_raw();
+        for &threshold in &[210u8, 190, 170, 150, 130] {
+            let mut mask_data = vec![0u8; w * h];
+            for i in 0..(w * h) {
+                if src_raw[i] >= threshold && neutral[i] != 0 {
+                    mask_data[i] = 1;
+                }
             }
-        }
-
-        let top_cut = (target_height as f32 * 0.10).round() as usize;
-
-        for (variant, source) in [("grayscale", &gray), ("contrast", &contrast)] {
-            let src_raw = source.as_raw();
-            for &threshold in &[150u8, 170, 130, 190, 210] {
-                let mut mask_data = vec![0u8; w * h];
-                for y in top_cut..h {
-                    let row = y * w;
-                    for x in 0..w {
-                        let idx = row + x;
-                        if src_raw[idx] >= threshold && neutral[idx] != 0 {
-                            mask_data[idx] = 1;
+            let mask = BinaryMask::from_vec(w, h, mask_data);
+            let (labels, stats) = connected_components_8(&mask);
+            for comp in &stats {
+                if comp.h < min_slash_h || comp.h > max_slash_h {
+                    continue;
+                }
+                if comp.w < 4 || comp.w > (comp.h as f32 * 1.10).round() as usize {
+                    continue;
+                }
+                if comp.cx < w as f32 * 0.18 || comp.cx > w as f32 * 0.82 {
+                    continue;
+                }
+                let mut smask_data = vec![0u8; comp.w * comp.h];
+                for dy in 0..comp.h {
+                    let src_row = (comp.y + dy) * w + comp.x;
+                    let dst_row = dy * comp.w;
+                    for dx in 0..comp.w {
+                        if labels[src_row + dx] == comp.label {
+                            smask_data[dst_row + dx] = 1;
                         }
                     }
                 }
-                let mask = BinaryMask::from_vec(w, h, mask_data);
-                let (slash_score, (slash_x, _)) = binary_template_match(&mask, slash_tmpl, false);
-                if slash_score < 0.30 {
+                let smask = BinaryMask::from_vec(comp.w, comp.h, smask_data);
+                let slash_score = glyph_iou(&smask, slash_tmpl);
+                if slash_score < 0.45 {
                     continue;
                 }
-                let slash_w = slash_tmpl.w;
-                let left = mask.crop(slash_x.saturating_sub(32), (slash_x + 3).min(w));
-                let right = mask.crop((slash_x + slash_w).saturating_sub(7), (slash_x + slash_w + 32).min(w));
-
-                let free_max = if mode == "lab" { 3 } else { 8 };
-                let total_max = if mode == "lab" { 3 } else { 8 };
+                let Some(lglyph) = extract_side_glyph(&mask, &labels, comp, true) else {
+                    continue;
+                };
+                let Some(rglyph) = extract_side_glyph(&mask, &labels, comp, false) else {
+                    continue;
+                };
 
                 let mut free_digit = 0usize;
                 let mut free_score = -1.0f32;
                 for d in 0..free_max {
-                    let (s, _) = binary_template_match(&left, &templates[&d.to_string()], true);
+                    let s = glyph_iou(&lglyph, &templates[&d.to_string()]);
                     if s > free_score {
                         free_score = s;
                         free_digit = d;
@@ -439,23 +642,24 @@ fn read_fraction_ocr(img: &RgbImage, mode: &str, root: &Path) -> Result<Option<F
                 let mut total_digit = 1usize;
                 let mut total_score = -1.0f32;
                 for d in 1..total_max {
-                    let (s, _) = binary_template_match(&right, &templates[&d.to_string()], true);
+                    let s = glyph_iou(&rglyph, &templates[&d.to_string()]);
                     if s > total_score {
                         total_score = s;
                         total_digit = d;
                     }
                 }
 
-                if free_score <= 0.30 || total_score <= 0.30 || free_digit > total_digit {
+                if free_score < 0.45 || total_score < 0.45 || free_digit > total_digit {
                     continue;
                 }
-                let score = slash_score + free_score + total_score;
+                let center_penalty = (comp.cx - w as f32 * 0.5).abs() / w as f32 * 0.15;
+                let score = slash_score + free_score + total_score - center_penalty;
                 let is_better = match &best {
                     None => true,
                     Some(prev) => score > prev.score,
                 };
                 if is_better {
-                    let mut mask_img = GrayImage::new(target_width, target_height);
+                    let mut mask_img = GrayImage::new(work_w_u32, work_h_u32);
                     for (dst_p, &m) in mask_img.as_mut().iter_mut().zip(mask.data.iter()) {
                         *dst_p = if m != 0 { 255 } else { 0 };
                     }
@@ -465,7 +669,7 @@ fn read_fraction_ocr(img: &RgbImage, mode: &str, root: &Path) -> Result<Option<F
                         score,
                         variant,
                         threshold,
-                        height: target_height,
+                        height: work_h_u32,
                         mask: mask_img,
                     });
                 }
@@ -865,6 +1069,7 @@ mod tests {
         let root = repo_root();
         let fixtures = root.join("tests").join("fixtures").join("availability");
         for (mode, filename, expected) in [
+            ("builders", "builders_0_of_6.png", (0usize, 6usize)),
             ("builders", "builders_3_of_6.png", (3usize, 6usize)),
             ("lab", "lab_0_of_2.png", (0usize, 2usize)),
         ] {

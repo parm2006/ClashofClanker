@@ -13,6 +13,7 @@ class AvailabilityOCRTests(unittest.TestCase):
     def test_screenshot_counts_with_scale_and_contrast_changes(self):
         fixtures = Path(__file__).parent / "fixtures" / "availability"
         for mode, filename, expected in [
+            ("builders", "builders_0_of_6.png", (0, 6)),
             ("builders", "builders_3_of_6.png", (3, 6)),
             ("lab", "lab_0_of_2.png", (0, 2)),
         ]:

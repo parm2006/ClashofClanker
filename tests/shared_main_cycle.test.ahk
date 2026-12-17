@@ -33,7 +33,7 @@ try {
     retry := TraceOperations()
     retry.Villages := ["battle", "main"]
     ADBRefactorFlowAPI.RunStartup(retry, {timerMs: 0})
-    Assert(InStr(Join(retry.Calls), "detect_village|wait|detect_village|start_main_loop"), "Startup must retry a transient village mismatch")
+    Assert(InStr(Join(retry.Calls), "detect_village|clear_tap_fallback|wait|detect_village|start_main_loop"), "Startup must run fallback clear and retry a transient village mismatch")
     retry := TraceOperations()
     retry.Villages := ["battle", "battle"]
     failed := false

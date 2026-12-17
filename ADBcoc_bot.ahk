@@ -1,7 +1,7 @@
 #Requires AutoHotkey v2.0
 ;@Ahk2Exe-SetName Clash of Clanker
 ;@Ahk2Exe-SetDescription Clash of Clanker — Background ADB Clash of Clans Bot
-;@Ahk2Exe-SetVersion 3.0.11.0
+;@Ahk2Exe-SetVersion 3.0.12.0
 ;@Ahk2Exe-SetCompanyName parm2006
 ;@Ahk2Exe-SetCopyright Copyright (C) parm2006 (GNU GPL v3)
 ;@Ahk2Exe-SetOrigFilename ClashOfClanker.exe
@@ -44,7 +44,7 @@ SetTitleMatchMode 2
 ; ==============================================================================
 ; CONFIGURATION VARIABLES (GLOBAL DEFAULTS)
 ; ==============================================================================
-global BOT_VERSION := "3.0.11"
+global BOT_VERSION := "3.0.12"
 global TargetWindowTitle := "Clash of Clans"
 global ButtonDelta := 5
 global DeployDelta := 15
@@ -2817,7 +2817,9 @@ ReadBuilderAvailabilityFromADBFrame(framePath) {
     )
     adbDisplay := GetADBDisplaySize()
     output := Trim(RunWaitPythonScript('builders "' imagePath '" ' adbDisplay.height))
-    zeroBadge := RegExMatch(output, "SUCCESS: 6/6") && BuilderBadgeHasZero(FramePixels(imagePath))
+    hasZeroGlyph := false
+    if RegExMatch(output, "SUCCESS: (\d)/(\d)", &preMatch) && Integer(preMatch[1]) > 0 && preMatch[1] == preMatch[2]
+        hasZeroGlyph := BuilderBadgeHasZero(FramePixels(imagePath))
     LogMessage("Builder badge OCR: " StrReplace(StrReplace(output, "`r", ""), "`n", " | "))
     try FileDelete(imagePath)
     if !RegExMatch(output, "SUCCESS: (\d)/(\d)", &match)
@@ -2826,8 +2828,8 @@ ReadBuilderAvailabilityFromADBFrame(framePath) {
     total := Integer(match[2])
     if (total <= 0 || free > total)
         return {valid: false, free: 0, total: 0, goblin: false, error: "Invalid vision availability result: " output}
-    if zeroBadge {
-        LogMessage("Builder badge: corrected 6/6 to 0/6 after checking the first digit. No builders free.")
+    if hasZeroGlyph {
+        LogMessage("Builder badge: corrected " free "/" total " to 0/" total " after checking the first digit. No builders free.")
         free := 0
     }
     faceOffsetY := Round(24 * viewport.height / 800)
@@ -3069,6 +3071,8 @@ class LiveADBFlowPrimitives {
                 return this.StartTimer(args[1])
             case "clear_tap":
                 return FlowClearTap()
+            case "clear_tap_fallback":
+                return FlowClearTapFallback()
             case "clear_upgrade_selection":
                 return ClearUpgradeSelection()
             case "capture_fresh_frame":
@@ -3982,10 +3986,37 @@ ClearingClick() {
 }
 
 FlowClearTap() {
-    ; Right-side gap between the last Main resource bar and the Shop.
+    ; Tap top-left of the Android viewport twice (resolution-independent,
+    ; stays clear of the right-side drawer and Builder's Apprentice icon),
+    ; then close the right-side builder drawer if its red X is visible.
     viewport := GetADBClientViewportRect()
-    return RunADBTapAt(viewport.x + viewport.width - viewport.height * .074,
-        viewport.y + viewport.height * .373, 80)
+    ok := RunADBTapAt(viewport.x + 1, viewport.y + 1, 80)
+    if ok && SafeFlowWait(220)
+        ok := RunADBTapAt(viewport.x + 1, viewport.y + 1, 80)
+    if ok && SafeFlowWait(220) {
+        try {
+            framePath := CaptureADBFrame(true)
+            if FileExist(framePath) && IsBuildingDrawerOpen(FramePixels(framePath))
+                CloseDrawer()
+        }
+    }
+    return ok
+}
+
+FlowClearTapFallback() {
+    ; Fallback clear when village detection still fails: close any open
+    ; drawer, tap top-left once more, then tap the empty grass above Shop.
+    try {
+        framePath := CaptureADBFrame(true)
+        if FileExist(framePath) && IsBuildingDrawerOpen(FramePixels(framePath))
+            CloseDrawer()
+    }
+    viewport := GetADBClientViewportRect()
+    ok := RunADBTapAt(viewport.x + 1, viewport.y + 1, 80)
+    if ok && SafeFlowWait(220)
+        ok := RunADBTapAt(viewport.x + viewport.width - viewport.height * .05,
+            viewport.y + viewport.height * .52, 80)
+    return ok
 }
 
 ClearLiveTreatBoxIfPresent(stageLabel := "", waitForPopupMs := 0) {
