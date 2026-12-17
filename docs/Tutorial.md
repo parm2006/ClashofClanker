@@ -57,7 +57,8 @@ Click **Main Calib** (`Ctrl + Shift + Alt + F1`):
 | 3 | Village identifier: Dark Elixir drop icon or bar. |
 | 4–6 | Dark Elixir, Elixir, and Gold storage threshold bars, in that order. |
 | 7–8 | Builder face above the count, then the laboratory count badge. The hammer opens Build. |
-| 9–14 | Tap the builder face to open Buildings & Heroes. Select a Wall row, leave the drawer open, then mark the center of Upgrade More. Click it to mark Add Wall (+1), Remove Wall, Gold, Elixir, and Confirm. |
+| 9 | [Mark the shared area of Upgrade More](#step-9-upgrade-more). |
+| 10–14 | Click **Upgrade More**. Mark the center of **Add Wall (+1)**, then Remove Wall, Gold, Elixir, and Confirm. |
 | 15–17 | Attack, Find a Match, and green Attack button. |
 | 18–20 | Center of Gold coin icon, center of Elixir drop icon (matchmaking), and Next Match. |
 | 21–28 | Start/end points for 4 deployment lines: bottom-right, bottom-left, top-left, top-right. |
@@ -65,6 +66,16 @@ Click **Main Calib** (`Ctrl + Shift + Alt + F1`):
 | 30 | Resource collectors: press **Space** on each Mine/Collector/Drill, then **Enter** to finish and save. |
 
 Keep all 4 deployment paths at least **10 Android pixels** outside red no-deploy tiles, and avoid panning/zooming during Step 30.
+
+#### Step 9. Upgrade More
+
+1. Tap the builder face to open **Buildings & Heroes**. Leave the drawer open.
+2. Tap the **Wall** entry until the selected wall is part of a row. Look for **Select Row** immediately to the left of **Upgrade More**.
+3. Hover halfway down **Upgrade More**, just inside its **left edge**, where the example shows orange. Press **Space** to save the point.
+
+<img src="../website/assets/wall-step-9.png" width="594" alt="Select Row next to Upgrade More. The orange strip marks the left edge inside Upgrade More.">
+
+The orange strip is a guide. This spot also lands inside the right edge of **Upgrade More** on an isolated wall. For step 10, click **Upgrade More** and mark the **center** of **Add Wall (+1)** as usual.
 
 ### Builder Base: 13 steps (pending new-UI update)
 
@@ -80,7 +91,7 @@ Recalibrate if you change emulator, resolution, viewport layout, or move collect
 
 ## Automated behavior
 
-- **Main Village loop:** Collects resources, checks upgrade thresholds/badges, reads Gold and Elixir separately using color and high-contrast OCR, then attacks if either amount meets its minimum. If both reads fail, the bot attacks to avoid an endless search. Deployment uses troop slots **1, 2, 3** (14 taps each by default, adjustable in Settings), siege **Z**, heroes **Q, W, E, R**, then seven casts of spell **A**. The bot uses the configured taps without reading troop counts. Spells move toward the center by up to 75 Android pixels vertically and 2.5 times that distance horizontally (rounded to 188 pixels). Hero abilities are due 30 seconds after the first hero placement. After two minutes from the first placement, the bot looks for the 1× speed button. Heroes and siege share the midpoint of the selected line. Reward cards auto-select. If the treat box appears, the bot taps at Return Home up to five times, checking the screen between taps, then uses the same point for Continue.
+- **Main Village loop:** Collects resources, checks upgrade thresholds/badges, reads Gold and Elixir separately using color and high-contrast OCR, then attacks if either amount meets its minimum. If both reads fail, the bot attacks to avoid an endless search. Deployment uses troop slots **1, 2, 3** (14 taps each by default, adjustable in Settings), siege **Z**, heroes **Q, W, E, R**, then seven casts of spell **A**. The bot uses the configured taps without reading troop counts. Spells move toward the center by up to 75 Android pixels vertically and 2.5 times that distance horizontally (rounded to 188 pixels). Hero abilities are due 30 seconds after the first hero placement. After two minutes from the first placement, the bot looks for the 1× speed button. Heroes and siege share the midpoint of the selected line. Reward cards auto-select. If the treat box appears, the bot taps at Return Home up to 25 times, checking the screen between taps, then uses the same point for Continue.
 - **Auto-upgrades:** Picks top builder/lab items from Supercell’s **Recommended Upgrades** list while skipping Heroes by default (**Allow Hero Upgrades** overrides this; **No upgrades** disables all upgrades). Pet and workshop upgrades are not automated.
 - **Builder Base** zooms out before deployment and checks for three bronze stars in stage one. Stage two monitors speed and Return Home without checking stars.
 
@@ -122,21 +133,25 @@ Open the **Update** tab inside Clash of Clanker and click **Update Now** (or **F
    Double-click **`ADBcoc_bot.ahk`** to run from source, or **`ADBcoc_bot_click_visualizer.ahk`** (with main bot closed) to inspect/test live taps and OCR regions.
 3. **Build binaries:**
    ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build_release.ps1 -Version "3.0.10"
-   powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build_installer_cpp.ps1 -RunTests -WriteChecksums
+   powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build_release.ps1 -Version "3.0.11"
+   powershell -NoProfile -File packaging/test_standalone.ps1
    ```
+
+   Copy only **`dist\ClashOfClanker.exe`** to the target PC. The build also produces the compatibility package for the web installer. Add `-DownloadAdb` to the build command if the Android platform tools are missing.
 
 Licensed under [GNU GPL v3](../LICENSE). Automated play violates Supercell’s Terms of Service and carries account suspension/ban risk; use at your own risk.
 
 ### Building and wall selection
 
-The builder face opens Buildings & Heroes. The bot reads the names on available cards, ignoring active timers. It takes the first eligible building in display order. Both the color and high-contrast readings can flag a hero. The existing **Allow Hero Upgrades** setting opts into hero selection.
+The builder face opens Buildings & Heroes. The bot reads the names on available cards, ignoring active timers. It takes the first eligible building in display order and checks the resource icon and Confirm button before tapping once. Both the color and high-contrast readings can flag a hero. The existing **Allow Hero Upgrades** setting opts into hero selection.
 
-With auto walls enabled, regular building upgrades go first while all three resource thresholds are met. The bot rechecks the bars and builder count after each attempt. It reserves the last regular builder for walls. If more than one builder remains free, it waits until a later cycle to upgrade walls.
+With auto walls enabled, regular building upgrades go first when the resource shown on an affordable card meets its threshold. The bot rechecks the bars and builder count after each attempt. It reserves the last regular builder for walls. If more than one builder remains free, it waits until a later cycle to upgrade walls.
 
-At exactly one free regular builder, the bot checks Gold and Elixir independently. It uses Elixir when both meet their thresholds, Gold when only Gold qualifies, and skips walls when neither qualifies. Dark Elixir does not affect walls. The bot scrolls down four times, then searches from the bottom up. It chooses the lowest readable white wall price on the first matching page and taps the calibrated Upgrade More and Add Wall (+1) points. It adds one wall at a time, up to four total. If the price turns red, it taps Remove once and checks that the price is white again. It taps Okay when the displayed total matches the selected currency and buys a whole number of walls within the requested batch. If the game selected fewer walls, the displayed total determines the actual count. An unreadable total or a gem offer is cleared and skipped.
+At exactly one free regular builder, the bot checks Gold and Elixir independently. It uses Elixir when both meet their thresholds, Gold when only Gold qualifies, and skips walls when neither qualifies. Dark Elixir does not affect walls. The bot scrolls down four times, then searches from the bottom up. It chooses the lowest readable white wall price on the first matching page. The first tap uses the shared part of **Upgrade More**. Older center marks are corrected using the **Add Wall (+1)** position. It adds one wall at a time, up to four total. If the price turns red, it taps Remove once and checks that the price is white again. It taps Okay when the displayed total matches the selected currency and buys a whole number of walls within the requested batch. If the game selected fewer walls, the displayed total determines the actual count. An unreadable total or a gem offer is cleared and skipped.
 
-### Inactivity recovery
+### Emulator and inactivity recovery
+
+During an active run the bot relaunches the selected emulator if it closes. Every hour it closes and starts that emulator again, waits for Android, then reopens Clash and detects the village. This can interrupt a battle or other activity in that emulator. Pause or the configured auto-stop ends the session and cancels future restarts. The hourly schedule is independent of reload checks.
 
 At startup, every 15 minutes during a run, and on a flow error, the controller checks a fresh Android frame for the disconnect dialog. It locates Reload Game or Reconnect by OCR, taps the detected label, waits 10 seconds, and starts village detection again. Pausing cancels the restart. Recovery preserves the auto-stop timer.
 
@@ -150,7 +165,7 @@ On Windows 11 ARM64 devices using **Habumi** (`127.0.0.1:15555`), signing into G
 - **Install Clash from Local `.xapk` / `.apks` / `.apk` File:** Sideloads any local Android APK or split bundle you downloaded manually.
 - **Install Aurora Store (F-Droid Fallback):** Installs the official F-Droid build of **Aurora Store** over ADB so you can browse or update apps directly inside Habumi without Google Play Store login.
 
-From a terminal in the installed app directory, you can also run the standalone helper directly:
+The standalone EXE includes the Habumi setup helper. Use **Habumi / CoC Setup** to run it. For older installations with a separate helper in the `bin` folder, you can also run it from the app directory.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File bin\habumi_clash_installer.ps1 -Serial 127.0.0.1:15555 -Mode FullSetup

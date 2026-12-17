@@ -134,6 +134,7 @@ StartHabumiWatchdog() {
         throw Error("Habumi launcher was not found beside the configured ADB executable.")
     HabumiWatchdog.bin := bin
     HabumiWatchdog.root := HabumiRootDirFromBin(bin)
+    HabumiWatchdog.forceRestart := false
     HabumiWatchdog.enabled := true
     HabumiWatchdog.booting := false
     HabumiWatchdog.missing := 0
@@ -271,26 +272,30 @@ TickHabumiWatchdog() {
             }
             return
         }
-        healthy := alive && HabumiADBAlive()
-        HabumiWatchdog.missing := healthy ? 0 : HabumiWatchdog.missing + 1
-        if HabumiWatchdog.missing < 3
-            return
-        if !HabumiWatchdog.enabled
-            return
-        ; Final independent check: a transient failure must not trigger a restart.
-        if HabumiAndroidAlive() && HabumiADBAlive() {
-            HabumiWatchdog.missing := 0
-            return
+        forced := HabumiWatchdog.HasOwnProp("forceRestart") && HabumiWatchdog.forceRestart
+        HabumiWatchdog.forceRestart := false
+        if !forced {
+            healthy := alive && HabumiADBAlive()
+            HabumiWatchdog.missing := healthy ? 0 : HabumiWatchdog.missing + 1
+            if HabumiWatchdog.missing < 3
+                return
+            if !HabumiWatchdog.enabled
+                return
+            ; Final independent check: a transient failure must not trigger a restart.
+            if HabumiAndroidAlive() && HabumiADBAlive() {
+                HabumiWatchdog.missing := 0
+                return
+            }
+            if !HabumiWatchdog.enabled
+                return
         }
-        if !HabumiWatchdog.enabled
-            return
         HabumiWatchdog.booting := true
         HabumiWatchdog.launched := A_TickCount
         HabumiWatchdog.deadline := A_TickCount + 240000
         HabumiWatchdog.epoch += 1
         HabumiWatchdog.moved := Map()
         ADBConnectionSerial := "", ADBHelperSerial := "", ADBDisplaySerial := ""
-        LogMessage("Habumi crash detected: closing leftover launcher/emulator and restarting this installation.")
+        LogMessage(forced ? "Hourly restart of Habumi." : "Habumi crash detected. Restarting this installation.")
         for name in ["qemu-nostro.exe", "Habumi.exe"] {
             for pid in HabumiInstallationPids(name) {
                 if !HabumiWatchdog.enabled
@@ -311,9 +316,9 @@ TickHabumiWatchdog() {
             return
         Run('"' HabumiWatchdog.bin '\Habumi.exe"', HabumiWatchdog.bin)
     } catch as err {
-        LogMessage("Habumi watchdog stopped: " err.Message)
-        StopHabumiWatchdog()
-        PauseBot()
+        LogMessage("Habumi recovery will retry: " err.Message)
+        HabumiWatchdog.booting := false
+        HabumiWatchdog.missing := 1
     } finally {
         busy := false
     }
@@ -326,6 +331,9 @@ WaitForHabumiWatchdog(consume := true) {
     Loop {
         if !HabumiWatchdog.enabled
             throw Error("Habumi recovery cancelled.")
+        BotRunGuard.Check()
+        if InactivityRecovery.SessionActive && IsTimerUp()
+            throw Error("Auto-stop reached during Habumi boot.")
         TickHabumiWatchdog()
         if !HabumiWatchdog.enabled
             throw Error("Habumi recovery stopped.")

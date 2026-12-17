@@ -1,13 +1,14 @@
 #Requires AutoHotkey v2.0
 ;@Ahk2Exe-SetName Clash of Clanker
 ;@Ahk2Exe-SetDescription Clash of Clanker — Background ADB Clash of Clans Bot
-;@Ahk2Exe-SetVersion 3.0.10.0
+;@Ahk2Exe-SetVersion 3.0.11.0
 ;@Ahk2Exe-SetCompanyName parm2006
 ;@Ahk2Exe-SetCopyright Copyright (C) parm2006 (GNU GPL v3)
 ;@Ahk2Exe-SetOrigFilename ClashOfClanker.exe
 #SingleInstance Force
 Persistent(true)
 ; Active production ADB bot.
+#include "src/bundled_runtime.ahk"
 #include "src/OCR.ahk"
 #include "src/reload_ocr_logic.ahk"
 #include "src/loot_reader.ahk"
@@ -25,12 +26,14 @@ Persistent(true)
 #include "src/habumi_clash_installer.ahk"
 #include "src/bot_runtime.ahk"
 #include "src/session_reload.ahk"
+#include "src/emulator_session.ahk"
 #include "src/main_battle.ahk"
 #include "src/star_bonus_claim.ahk"
 #include "src/upgrade_settings.ahk"
 #include "src/settings_autosave.ahk"
 #include "src/upgrade_rows.ahk"
 #include "src/wall_upgrades.ahk"
+#include "src/wall_step_guide.ahk"
 #include "src/themed_gui.ahk"
 #include "src/updater_ui.ahk"
 AcquireADBControllerLock()
@@ -41,7 +44,7 @@ SetTitleMatchMode 2
 ; ==============================================================================
 ; CONFIGURATION VARIABLES (GLOBAL DEFAULTS)
 ; ==============================================================================
-global BOT_VERSION := "3.0.10"
+global BOT_VERSION := "3.0.11"
 global TargetWindowTitle := "Clash of Clans"
 global ButtonDelta := 5
 global DeployDelta := 15
@@ -66,8 +69,8 @@ global ADB_TARGET_PACKAGE := "com.supercell.clashofclans"
 global ADB_PINCH_TARGET_PACKAGE := "com.cocbot.pinchtest.target"
 global ADB_PINCH_INSTRUMENTATION_PACKAGE := "com.cocbot.pinchtest.instrumentation"
 global ADB_PINCH_COMPONENT := ADB_PINCH_INSTRUMENTATION_PACKAGE "/com.cocbot.pinchtest.PinchInstrumentation"
-global ADB_PINCH_TARGET_APK := A_ScriptDir "\pinch_test\dist\pinch-target.apk"
-global ADB_PINCH_INSTRUMENTATION_APK := A_ScriptDir "\pinch_test\dist\pinch-instrumentation.apk"
+global ADB_PINCH_TARGET_APK := BotRuntimeDir() "\pinch_test\dist\pinch-target.apk"
+global ADB_PINCH_INSTRUMENTATION_APK := BotRuntimeDir() "\pinch_test\dist\pinch-instrumentation.apk"
 ; --- Farming Thresholds & Toggles ---
 global MinGold := 500000
 global MinElixir := 500000
@@ -346,16 +349,7 @@ FindTargetWindow(preferredTitle := "") {
     return 0
 }
 
-IsSelectedEmulatorOpen() {
-    global ADBProvider, GPGDE_PROVIDER, BLUESTACKS_PROVIDER, HABUMI_PROVIDER, HabumiWatchdog
-    if (ADBProvider == GPGDE_PROVIDER)
-        return ProcessExist("crosvm.exe") != 0
-    if (ADBProvider == BLUESTACKS_PROVIDER)
-        return ProcessExist("HD-Player.exe") != 0
-    if (ADBProvider == HABUMI_PROVIDER || ADBProvider == "Habuki")
-        return HabumiWatchdog.enabled || HabumiWatchdog.booting || ProcessExist("Habumi.exe") != 0 || ProcessExist("qemu-nostro.exe") != 0
-    return FindTargetWindow() != 0
-}
+IsSelectedEmulatorOpen() => EmulatorSession.IsOpen()
 
 _IsStartingFlag(*) {
     global IsStarting
@@ -602,7 +596,7 @@ ResolveADBPath() {
     if (customADB != "" && FileExist(customADB))
         return customADB
 
-    bundledADB := A_ScriptDir "\bin\adb.exe"
+    bundledADB := BotRuntimeDir() "\bin\adb.exe"
     if (ADBProvider == HABUMI_PROVIDER || ADBProvider == "Habuki") {
         habumiBin := ResolveHabumiBinDir()
         if (habumiBin != "") {
@@ -1776,7 +1770,9 @@ CreateGUI() {
         "21-28. 4 deployment lines (start && end points)`n" .
         "29-30. Return Home && Collectors (ENTER to save)`n`n" .
         "Recalibrate if you change emulator, resolution, or move collectors."
-    ThemedAddTabText(MyGui, 2, 30, 405, 404, 180, calibGuide, "c" THEMED_CLR_INK " Background" THEMED_CLR_CARD, "s8.5")
+    guideText := ThemedAddTabText(MyGui, 2, 30, 405, 404, 180, calibGuide, "c" THEMED_CLR_INK " Background" THEMED_CLR_CARD, "s8.5")
+
+    WallStepGuide.Bind(MyGui, guideText, "x34 y405 w396 h180", ThemedTabPages[2])
 
     ; --- TAB 3: Farming ---
     ThemedAddCard(MyGui, 3, 16, 132, 432, 148, "MULTIPLAYER LOOT SEARCH")
@@ -2160,6 +2156,7 @@ StartCalibration() {
 }
 CancelCalibration() {
     global IsCalibrating, CalibStep, CalibrationText, IsWaitingForReset
+    WallStepGuide.Show(false)
     IsCalibrating := false
     CalibStep := 0
     IsWaitingForReset := false
@@ -2297,6 +2294,7 @@ RunSidesReset() {
 }
 UpdateCalibrationUI() {
     global CalibStep, CalibrationText, CollectorCoords, IsWaitingForReset
+    WallStepGuide.Show(CalibStep == 9)
     instructions := ""
     switch CalibStep {
         case 1:
@@ -2316,9 +2314,9 @@ UpdateCalibrationUI() {
         case 8:
             instructions := "Step 8/30: Lab Count Badge (Home Screen)`n`nHover mouse over the Lab Count badge (bottom right, directly above the Build hammer, next to the builder badge) and press SPACE."
         case 9:
-            instructions := "Step 9/30: Wall Action Bar / Upgrade More Button`n`nTap the builder face to open the Build menu (Buildings & Heroes). Select a Wall row and leave the menu open. Hover over the center of 'Upgrade More' and press SPACE."
+            instructions := "Step 9/30: Wall Action Bar - Upgrade More`nKeep Buildings & Heroes open. Tap Wall until Select Row appears. Hover just inside the LEFT edge of Upgrade More and press SPACE."
         case 10:
-            instructions := "Step 10/30: Add Wall / Expand Row Button`n`nClick 'Upgrade More'. Hover over the center of Add Wall (+1) and press SPACE."
+            instructions := "Step 10/30: Add Wall / Expand Row Button`n`nClick Upgrade More. Hover over the center of Add Wall (+1) and press SPACE."
         case 11:
             instructions := "Step 11/30: Remove Wall / Rotate Row Button`n`nHover mouse over the Remove Wall / rotate button and press SPACE."
         case 12:
@@ -2730,9 +2728,10 @@ RunWaitPythonScript(args) {
     global A_ScriptDir
     outFile := A_Temp "\coc_refactor_exec_out.txt"
     try FileDelete(outFile)
-    bundledVision := FileExist(A_ScriptDir "\bin\vision\vision_hook.exe")
-        ? A_ScriptDir "\bin\vision\vision_hook.exe"
-        : A_ScriptDir "\bin\vision_hook.exe"
+    root := BotRuntimeDir()
+    bundledVision := FileExist(root "\bin\vision\vision_hook.exe")
+        ? root "\bin\vision\vision_hook.exe"
+        : root "\bin\vision_hook.exe"
     if FileExist(bundledVision) {
         cmd := 'cmd.exe /c ""' bundledVision '" ' args ' > "' outFile '" 2>&1"'
     } else {
@@ -3111,7 +3110,9 @@ class LiveADBFlowPrimitives {
             case "open_builder_menu":
                 return this.OpenUpgradeMenu("builder")
             case "ocr_builder_suggestion":
-                return FindFlowSuggestedUpgrade("builder")
+                return FindUpgradeRow("builder", false, true, args[1])
+            case "confirm_building":
+                return ConfirmSuggestedBuilding(args[1])
             case "tap_builder_suggestion", "tap_lab_suggestion":
                 return this.TapSuggestion(args[1])
             case "find_builder_info_from_frame":
@@ -4893,12 +4894,6 @@ UnifiedStart() {
     InactivityRecovery.Resume := false
     if resume && (BotRunGuard.Cancelled || !InactivityRecovery.SessionActive)
         return
-    if resume && !IsSelectedEmulatorOpen() {
-        LogMessage("Emulator app is closed; stopping automatic recovery.")
-        InactivityRecovery.Disarm()
-        StopSupervisedSessionUI("Status: Idle")
-        return
-    }
     if !resume
         InactivityRecovery.Arm()
     IsStarting := true
@@ -4906,20 +4901,21 @@ UnifiedStart() {
     StartBtn.Enabled := false
     PauseBtn.Enabled := true
     try {
-        StartHabumiWatchdog()
-        WaitForHabumiWatchdog(false)
         if !IsStarting || BotRunGuard.Cancelled || BotRunGuard.ReloadRequested
             throw Error("Startup cancelled.")
         if !resume {
             hours := Integer(DDHours.Text)
             minutes := Integer(DDMinutes.Text)
             TimerDurationMs := (hours * 3600 + minutes * 60) * 1000
-            TimerStartTick := 0
+            TimerStartTick := A_TickCount
             SessionCompletedAttacks := 0
         } else if IsTimerUp() {
             PauseBot()
             return
         }
+        EmulatorSession.Prepare()
+        if !IsStarting || BotRunGuard.Cancelled || BotRunGuard.ReloadRequested
+            throw Error("Startup cancelled.")
         state := {
             resume: resume,
             timerMs: TimerDurationMs,

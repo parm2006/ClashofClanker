@@ -1,3 +1,4 @@
+#Include "bundled_runtime.ahk"
 ; ==============================================================================
 ; Clash of Clanker — Portable Habumi Clash of Clans Installer / Sideload UI
 ; ==============================================================================
@@ -84,7 +85,7 @@ OpenHabumiClashInstaller(*) {
         return
     }
 
-    local scriptPath := HabumiFindClashInstallerScript(A_ScriptDir)
+    local scriptPath := HabumiFindClashInstallerScript(BotRuntimeDir())
     if (scriptPath == "") {
         MsgBox("Installer helper script was not found (`bin\habumi_clash_installer.ps1` or `src\habumi_clash_installer.ps1`).", "Habumi Clash Installer", "Iconx")
         return
@@ -182,7 +183,7 @@ HabumiStartClashInstall(mode, localPath := "", cleanReinstall := false, force :=
     if HabumiInstallBusy
         return
 
-    local scriptPath := HabumiFindClashInstallerScript(A_ScriptDir)
+    local scriptPath := HabumiFindClashInstallerScript(BotRuntimeDir())
     if (scriptPath == "") {
         MsgBox("Installer helper script was not found.", "Habumi Clash Installer", "Iconx")
         return

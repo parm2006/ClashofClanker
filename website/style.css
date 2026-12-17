@@ -668,6 +668,8 @@ a.guide-card:hover .guide-cta-label { background: #2d5442; }
   max-width: 74ch;
   padding-block: clamp(2.2rem, 4.5vw, 3.6rem);
 }
+.wall-calibration { margin: 1.25rem 0; }
+.wall-calibration img { border-radius: .6rem; margin-bottom: .65rem; }
 .guide-section + .guide-section {
   margin-top: 2.5rem;
   padding-top: 2rem;

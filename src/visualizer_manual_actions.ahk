@@ -425,7 +425,7 @@ DispatchManualVisualizerAction(id) {
         case "confirm": return primitives.TapUpgradeConfirm()
         case "close_drawer": return primitives.CloseDrawer()
         case "wall_find": return FindAnyWallInDropdown()
-        case "wall_more": return RunADBTapAt(UpgradeMoreBtnX, UpgradeMoreBtnY, 200)
+        case "wall_more": return TapWallUpgradeMore()
         case "wall_add": return RunADBTapAt(AddWall1X, AddWall1Y, 200)
         case "wall_remove": return RunADBTapAt(RemoveWallX, RemoveWallY, 200)
         case "wall_gold": return RunADBTapAt(GoldUpgradeX, GoldUpgradeY, 200)

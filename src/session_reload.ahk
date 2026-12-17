@@ -15,7 +15,13 @@ InactivityRecoveryWatchdogTimer() {
     InactivityRecovery._WatchdogTick()
 }
 
+InactivityRecoveryHourlyTimer() {
+    InactivityRecovery.HourlyTick()
+}
+
 class InactivityRecovery {
+    static HourlyMs := 60 * 60 * 1000
+    static RecyclePending := false
     static LastCheck := 0
     static Resume := false
     static SessionActive := false
@@ -88,6 +94,8 @@ class InactivityRecovery {
         SetTimer(InactivityRecoveryRestartTimer, 0)
         SetTimer(InactivityRecoveryReconnectTimer, this.WatchdogIntervalMs)
         SetTimer(InactivityRecoveryWatchdogTimer, 60000)
+        this.RecyclePending := false
+        SetTimer(InactivityRecoveryHourlyTimer, this.HourlyMs)
     }
 
     static Disarm() {
@@ -100,6 +108,8 @@ class InactivityRecovery {
         SetTimer(InactivityRecoveryRestartTimer, 0)
         SetTimer(InactivityRecoveryReconnectTimer, 0)
         SetTimer(InactivityRecoveryWatchdogTimer, 0)
+        this.RecyclePending := false
+        SetTimer(InactivityRecoveryHourlyTimer, 0)
     }
 
     static MarkProgress() {
@@ -110,7 +120,7 @@ class InactivityRecovery {
     static Check(name) {
         global IsRunning, IsBBRunning
         if this._GetGuardProp("ReloadRequested", false)
-            throw GameReloadedError("15-minute reconnect timer reloaded the game. Discarding the interrupted cycle.")
+            throw GameReloadedError("Session restart requested. Discarding the interrupted cycle.")
         if !(IsRunning || IsBBRunning) || A_TickCount - this.LastCheck < this.WatchdogIntervalMs
             return
         if !RegExMatch(name, "^(wait|poll_battle|capture_builder_frame|clear_tap|tap_main_attack|tap_builder_attack|check_clouds_from_frame|read_loot_from_frame|detect_village_from_frame)$")
@@ -155,12 +165,6 @@ class InactivityRecovery {
             this._CallHook("onStop", false, "Status: Idle")
             return false
         }
-        if !this.IsEmulatorOpen() {
-            LogMessage("Emulator app is closed; stopping automatic recovery.")
-            this.Disarm()
-            this._CallHook("onStop", false, "Status: Idle")
-            return false
-        }
         IsRunning := false
         IsBBRunning := false
         this.Resume := true
@@ -180,7 +184,31 @@ class InactivityRecovery {
         return this.ScheduleRestart(delayMs, reason)
     }
 
+    static RecoverMissing() {
+        if this.PendingRestart
+            return true
+        LogMessage("Emulator closed. Relaunching the selected emulator and resuming this session.")
+        return this._AbortFlowAndScheduleRestart(5000, "Status: Relaunching emulator", "missing emulator")
+    }
+
+    ; Independent of village progress, reloads and all retry backoffs. Defer
+    ; process changes until the interrupted action has released BotRunGuard.
+    static HourlyTick() {
+        if !this.SessionActive || BotRunGuard.Cancelled || this.RecyclePending
+            return
+        if this.IsAutoStopDue() {
+            this.Disarm()
+            this._CallHook("onStop", false, "Status: Idle")
+            return
+        }
+        this.RecyclePending := true
+        LogMessage("Hourly emulator restart due. Discarding the interrupted cycle.")
+        this._AbortFlowAndScheduleRestart(250, "Status: Restarting emulator", "hourly")
+    }
+
     static _ExecuteRestart() {
+        if !this.PendingRestart
+            return
         if BotRunGuard.Cancelled || !this.SessionActive {
             this.PendingRestart := false
             this.Resume := false
@@ -197,12 +225,6 @@ class InactivityRecovery {
         }
         if this.IsFlowBusy() || this.TimerBusy {
             SetTimer(InactivityRecoveryRestartTimer, -250)
-            return
-        }
-        if !this.IsEmulatorOpen() {
-            LogMessage("Emulator app closed; ending supervised session.")
-            this.Disarm()
-            this._CallHook("onStop", false, "Status: Idle")
             return
         }
         this._SetGuardProp("ReloadRequested", false)
@@ -227,16 +249,17 @@ class InactivityRecovery {
             this.Disarm()
             return false
         }
-        if !this.IsEmulatorOpen() {
-            LogMessage("Emulator app is closed. Stopping bot (" context ": " errMessage ").")
-            this.Disarm()
-            return false
-        }
+        if !this.IsEmulatorOpen()
+            return this.RecoverMissing()
         if this.PendingRestart
             return true
         this.RetryCount += 1
         LogMessage(context " interrupted (" errMessage "). Emulator is still open; checking reload screen (attempt " this.RetryCount ").")
-        if this.Probe(true) {
+        reloaded := false
+        try reloaded := this.Probe(true)
+        catch as probeError
+            LogMessage("Reconnect check unavailable: " probeError.Message)
+        if reloaded {
             if BotRunGuard.Cancelled || !this.SessionActive
                 return false
             LogMessage("Reload detected during " context " recovery. Restarting village detection in 2s.")
@@ -254,7 +277,7 @@ class InactivityRecovery {
             }
             if BotRunGuard.Cancelled || !this.SessionActive
                 return false
-            if this.IsAutoStopDue() || !this.IsEmulatorOpen() {
+            if this.IsAutoStopDue() {
                 this.Disarm()
                 return false
             }
@@ -268,7 +291,7 @@ class InactivityRecovery {
     }
 
     static _ReconnectTimerTick() {
-        if this.TimerBusy || this.IsCalibrating()
+        if this.TimerBusy || this.IsCalibrating() || this.RecyclePending
             return
         if BotRunGuard.Cancelled || !this.SessionActive {
             this.Disarm()
@@ -279,12 +302,10 @@ class InactivityRecovery {
             this._CallHook("onStop", false, "Status: Idle")
             return
         }
-        if !this.IsEmulatorOpen() {
-            LogMessage("15-minute reconnect timer: emulator app is closed. Stopping bot.")
-            this.Disarm()
-            this._CallHook("onStop", false, "Status: Idle")
+        if this.PendingRestart || this._CallHook("isStarting")
             return
-        }
+        if !this.IsEmulatorOpen()
+            return this.RecoverMissing()
         this.TimerBusy := true
         try {
             LogMessage("15-minute independent reconnect timer: checking for reload screen.")
@@ -315,13 +336,18 @@ class InactivityRecovery {
                 if !BotRunGuard.Cancelled && this.SessionActive
                     this._AbortFlowAndScheduleRestart(2000, "Status: Jumpstarting...", "15-minute stall jumpstart")
             }
+        } catch as err {
+            if this.SessionActive && !BotRunGuard.Cancelled && !this.PendingRestart {
+                LogMessage("Reconnect monitor failed: " err.Message)
+                this._AbortFlowAndScheduleRestart(5000, "Status: Recovering", "monitor")
+            }
         } finally {
             this.TimerBusy := false
         }
     }
 
     static _WatchdogTick() {
-        if this.TimerBusy || this.IsCalibrating()
+        if this.TimerBusy || this.IsCalibrating() || this.RecyclePending
             return
         if BotRunGuard.Cancelled || !this.SessionActive {
             this.Disarm()
@@ -332,12 +358,10 @@ class InactivityRecovery {
             this._CallHook("onStop", false, "Status: Idle")
             return
         }
-        if !this.IsEmulatorOpen() {
-            LogMessage("Watchdog: emulator app is closed. Stopping bot.")
-            this.Disarm()
-            this._CallHook("onStop", false, "Status: Idle")
+        if this._CallHook("isStarting")
             return
-        }
+        if !this.IsEmulatorOpen()
+            return this.RecoverMissing()
         if !this.IsFlowBusy() && !this.PendingRestart {
             LogMessage("Watchdog: bot became idle while emulator is open; jumpstarting recovery.")
             this._CallHook("setStatus", false, "Status: Jumpstarting...")

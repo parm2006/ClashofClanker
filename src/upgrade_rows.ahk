@@ -22,11 +22,11 @@ OpenUpgradeDrawer(kind) {
     return true
 }
 
-FindUpgradeRow(kind, selectCandidate := false, allowScroll := false) {
+FindUpgradeRow(kind, selectCandidate := false, allowScroll := false, thresholds := false) {
     global AllowHeroUpgrades
     skipHeroes := !(IsSet(AllowHeroUpgrades) && AllowHeroUpgrades)
     if kind == "builder" || kind == "wall"
-        return ScanBuildingDrawer(kind, selectCandidate, allowScroll, skipHeroes)
+        return ScanBuildingDrawer(kind, selectCandidate, allowScroll, skipHeroes, thresholds)
     viewport := GetADBClientViewportRect()
     ; The drawer occupies the right third; exclude its title and bottom tabs.
     x := viewport.x + viewport.width * 0.67
@@ -98,4 +98,22 @@ FindUpgradeRow(kind, selectCandidate := false, allowScroll := false) {
             throw Error("Stopped during upgrade-list scroll.")
         continued := true
     }
+}
+
+ConfirmSuggestedBuilding(suggestion) {
+    if !suggestion.HasOwnProp("currency") || !suggestion.currency
+        return false
+    screen := WallScreen(CaptureADBFrame(true))
+    if screen.IsResourcePurchase()
+        return false
+    button := screen.BuildingConfirm(suggestion.currency)
+    if !button {
+        ; Dismiss only a recognisable upgrade panel, never its action button.
+        x := screen.w/2 + screen.h*.682, y := screen.h*.077
+        if screen.Color(x-screen.h*.026,y,"red") && screen.Color(x,y,"white")
+            RunADBDirectTapAt(x, y, 150)
+        return false
+    }
+    LogMessage("Confirming " suggestion.name " with " suggestion.currency ".")
+    return RunADBDirectTapAt(button.x, button.y, 200)
 }

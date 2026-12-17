@@ -16,7 +16,7 @@ try {
     Assert(Join(manual.Calls) == Join(bot.Calls), "Manual and automatic gameplay operation order must match exactly")
     expected := ["verify_emulator", "verify_calibration", "verify_main_calibration", "clear_tap",
         "reset_main_viewport", "detect_village", "collect_resources",
-        "check_resource_thresholds", "run_builder_upgrade", "run_wall_upgrades", "run_lab_upgrade",
+        "check_resource_thresholds", "run_builder_upgrade", "check_resource_thresholds", "run_lab_upgrade", "run_wall_upgrades",
         "tap_main_attack", "tap_find_match",
         "tap_attack_start", "find_eligible_base", "attack_main_base", "return_main_home"]
     Assert(Join(manual.Calls) == Join(expected), "Shared cycle must preserve the working visualizer sequence")
@@ -84,17 +84,19 @@ class BuilderSequence {
         this.counts := counts
         this.attempts := 0
         this.refreshes := 0
+        this.confirmations := 0
     }
     Do(name, args*) {
         switch name {
             case "capture_fresh_frame": return {section:args[1]}
             case "read_builders_from_frame":
-                return {valid:true,free:this.counts.RemoveAt(1),total:6,goblin:false}
+                return {valid:true,free:this.counts.RemoveAt(1),total:5,goblin:false}
             case "read_resource_thresholds_from_frame":
                 this.refreshes++
                 return {gold:true,elixir:true,darkElixir:true}
             case "open_builder_menu": this.attempts++
             case "ocr_builder_suggestion": return {name:"Cannon"}
+            case "confirm_building": this.confirmations++
         }
         return true
     }
@@ -102,12 +104,15 @@ class BuilderSequence {
 
 CheckBuilderPriority() {
     fullBars := {gold:true,elixir:true,darkElixir:true}
-    for scenario in [{counts:[4,3,2,1],jobs:3},{counts:[2,2],jobs:1},{counts:[1],jobs:0},{counts:[0],jobs:0}] {
+    for scenario in [{counts:[4,3,2,1],jobs:3},{counts:[2,2,2],jobs:1},{counts:[1],jobs:0},{counts:[0],jobs:0}] {
         sequence := BuilderSequence(scenario.counts)
         ADBMainFlowSections(sequence).RunBuilderUpgrade(fullBars,true)
         Assert(sequence.attempts == scenario.jobs, "Incorrect number of regular upgrades")
         Assert(sequence.refreshes == scenario.jobs, "Recheck resources after every attempt")
     }
+    sequence := BuilderSequence([4,3,2,1])
+    ADBMainFlowSections(sequence).RunBuilderUpgrade({gold:true,elixir:false,darkElixir:false},true)
+    Assert(sequence.attempts == 3 && sequence.confirmations == 3, "Partial bars must not strand available builders")
     sequence := BuilderSequence([3])
     ADBMainFlowSections(sequence).RunBuilderUpgrade(fullBars,false)
     Assert(sequence.attempts == 1 && !sequence.refreshes, "Keep previous behavior when walls are off")

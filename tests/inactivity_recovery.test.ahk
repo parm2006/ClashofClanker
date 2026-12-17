@@ -185,8 +185,8 @@ Main() {
 
         InactivityRecovery.Arm()
         EmulatorOpen := false
-        Assert(!InactivityRecovery.HandleFailure("Startup", "ADB timed out"), "Closed emulator must stop recovery")
-        Assert(!InactivityRecovery.SessionActive, "Closed emulator must disarm session")
+        Assert(InactivityRecovery.HandleFailure("Startup", "ADB timed out"), "Closed emulator must schedule recovery")
+        Assert(InactivityRecovery.SessionActive && InactivityRecovery.PendingRestart, "Closed emulator must keep the session")
 
         EmulatorOpen := true
         InactivityRecovery.Arm()
@@ -198,7 +198,24 @@ Main() {
         StoppedCount := 0
         EmulatorOpen := false
         InactivityRecovery._ReconnectTimerTick()
-        Assert(!InactivityRecovery.SessionActive && StoppedCount == 1, "Timer must disarm and stop UI when emulator closes")
+        Assert(InactivityRecovery.SessionActive && StoppedCount == 0 && InactivityRecovery.PendingRestart, "Recover missing emulator")
+        InactivityRecovery._ExecuteRestart()
+        Assert(UnifiedStarts == 2, "Startup must run even when the emulator is missing")
+        EmulatorOpen := true
+        IsRunning := true
+        before := Probes
+        InactivityRecovery.HourlyTick()
+        Assert(!IsRunning && InactivityRecovery.RecyclePending && InactivityRecovery.PendingRestart && Probes == before, "Hourly restart is independent of OCR")
+        InactivityRecovery._ReconnectTimerTick()
+        Assert(Probes == before, "Do not overlap reconnect and reboot")
+        InactivityRecovery.Disarm()
+        InactivityRecovery.HourlyTick()
+        InactivityRecovery._ExecuteRestart()
+        Assert(UnifiedStarts == 2 && !InactivityRecovery.RecyclePending, "Pause must cancel pending reboot")
+        InactivityRecovery.Arm()
+        TimerDone := true
+        InactivityRecovery.HourlyTick()
+        Assert(!InactivityRecovery.SessionActive && StoppedCount == 1, "Respect auto-stop")
 
         InactivityRecovery.Disarm()
         FileAppend("PASS: 15-minute independent reconnect timer, deferred restart race fix, Always-On recovery, OCR action labels and pause." Chr(10),"*")

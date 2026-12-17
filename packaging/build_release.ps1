@@ -17,6 +17,7 @@ $BuildTmp = Join-Path $RepoRoot "build\packaging"
 # Build packages from a clean tree, never from a user's working installation.
 $StageDir = Join-Path $BuildTmp "ClashOfClanker"
 $BinDir = Join-Path $StageDir "bin"
+$StandaloneExe = Join-Path $DistRoot "ClashOfClanker.exe"
 $PinnedSetupExe = Join-Path $PSScriptRoot "web\ClashOfClankerSetup.exe"
 $PinnedSetupSha = Join-Path $PSScriptRoot "web\ClashOfClankerSetup.exe.sha256"
 
@@ -66,14 +67,14 @@ if (-not $CargoExe) {
 }
 
 # Clean stage, temp, and old package outputs
-if (Test-Path $BuildTmp) { Remove-Item -Recurse -Force $BuildTmp }
+if (Test-Path -LiteralPath $BuildTmp) {
+    $stageItem = Get-Item -LiteralPath $BuildTmp
+    if ($stageItem.FullName -ne (Join-Path $RepoRoot "build\packaging") -or $stageItem.LinkType) {
+        throw "Unexpected build directory: $BuildTmp"
+    }
+    Remove-Item -LiteralPath $BuildTmp -Recurse -Force
+}
 New-Item -ItemType Directory -Force -Path $BinDir, $BuildTmp, $DistRoot | Out-Null
-Get-ChildItem -LiteralPath $DistRoot -File -ErrorAction SilentlyContinue | Where-Object {
-    $_.Name -like "ClashOfClanker*.pkg" -or
-    $_.Name -like "ClashOfClanker-*.exe" -or
-    $_.Name -like "ClashOfClanker-*.zip" -or
-    $_.Name -eq "SHA256SUMS.txt"
-} | Remove-Item -Force
 
 # 2. Generate custom Windows app icon (.ico) from website/assets/mark.png (pure bytes, works in PS 5.1 & pwsh 7)
 $IconPath = Join-Path $BuildTmp "clash_of_clanker.ico"
@@ -111,37 +112,39 @@ function Compile-Ahk($InFile, $OutExe) {
     if ($IconPath -and (Test-Path $IconPath)) {
         $argString += " /icon `"$IconPath`""
     }
-    $p = Start-Process -FilePath $Ahk2Exe -ArgumentList $argString -Wait -PassThru -NoNewWindow
+    $p = Start-Process -FilePath $Ahk2Exe -ArgumentList $argString -Wait -PassThru -WindowStyle Hidden
     $null = $p.Handle
     if ($p.ExitCode -ne 0 -or !(Test-Path $OutExe)) {
         throw "Ahk2Exe failed for $InFile (exit $($p.ExitCode))"
     }
 }
 
-Write-Host "[2/6] Compiling ClashOfClanker.exe..."
-$BotOutExe = Join-Path $StageDir "ClashOfClanker.exe"
-Compile-Ahk (Join-Path $RepoRoot "ADBcoc_bot.ahk") $BotOutExe
-$bb = [System.IO.File]::ReadAllBytes($BotOutExe)
-$bPeOff = [BitConverter]::ToInt32($bb, 0x3C)
-$bPeMagic = [BitConverter]::ToUInt16($bb, $bPeOff + 24)
-if ($bPeMagic -ne 0x20B) {
-    throw "Unexpected PE format (0x$($bPeMagic.ToString('X'))) in $BotOutExe"
-}
-$bDllChars = [BitConverter]::ToUInt16($bb, $bPeOff + 24 + 70)
-$bAslr = (($bDllChars -band 0x0040) -ne 0)
-$bNx = (($bDllChars -band 0x0100) -ne 0)
-$bCfg = (($bDllChars -band 0x4000) -ne 0)
-Write-Host ("      ClashOfClanker.exe PE64 (DllChars=0x{0:X4}, ASLR={1}, NX={2}, GuardCF={3})" -f $bDllChars, $bAslr, $bNx, $bCfg)
-if ($RequireHardenedBase -and (($bDllChars -band 0x4140) -ne 0x4140)) {
-    throw ("ClashOfClanker.exe is missing required ASLR+NX+GuardCF flags (DllChars=0x{0:X4})." -f $bDllChars)
-}
-if ($IncludeVisualizer) {
-    Write-Host "      Compiling optional developer visualizer..."
-    Compile-Ahk (Join-Path $RepoRoot "ADBcoc_bot_click_visualizer.ahk") (Join-Path $StageDir "ClashOfClankerVisualizer.exe")
+function Build-Controllers {
+    Write-Host "[5/6] Compiling ClashOfClanker.exe with the embedded runtime..."
+    $BotOutExe = Join-Path $StageDir "ClashOfClanker.exe"
+    Compile-Ahk (Join-Path $RepoRoot "ADBcoc_bot.ahk") $BotOutExe
+    $bb = [System.IO.File]::ReadAllBytes($BotOutExe)
+    $bPeOff = [BitConverter]::ToInt32($bb, 0x3C)
+    $bPeMagic = [BitConverter]::ToUInt16($bb, $bPeOff + 24)
+    if ($bPeMagic -ne 0x20B) {
+        throw "Unexpected PE format (0x$($bPeMagic.ToString('X'))) in $BotOutExe"
+    }
+    $bDllChars = [BitConverter]::ToUInt16($bb, $bPeOff + 24 + 70)
+    $bAslr = (($bDllChars -band 0x0040) -ne 0)
+    $bNx = (($bDllChars -band 0x0100) -ne 0)
+    $bCfg = (($bDllChars -band 0x4000) -ne 0)
+    Write-Host ("      ClashOfClanker.exe PE64 (DllChars=0x{0:X4}, ASLR={1}, NX={2}, GuardCF={3})" -f $bDllChars, $bAslr, $bNx, $bCfg)
+    if ($RequireHardenedBase -and (($bDllChars -band 0x4140) -ne 0x4140)) {
+        throw ("ClashOfClanker.exe is missing required ASLR+NX+GuardCF flags (DllChars=0x{0:X4})." -f $bDllChars)
+    }
+    if ($IncludeVisualizer) {
+        Write-Host "      Compiling optional developer visualizer..."
+        Compile-Ahk (Join-Path $RepoRoot "ADBcoc_bot_click_visualizer.ahk") (Join-Path $StageDir "ClashOfClankerVisualizer.exe")
+    }
 }
 
-# 4. Build standalone native Rust vision_hook.exe (zero Python/OpenCV/Rust needed by end users)
-Write-Host "[3/6] Building standalone Rust bin/vision_hook.exe..."
+# Build the tools before compiling the controller that embeds them.
+Write-Host "[2/6] Building standalone Rust bin/vision_hook.exe..."
 $VisionCrateDir = Join-Path $RepoRoot "src\vision_rs"
 Push-Location $VisionCrateDir
 try {
@@ -170,14 +173,14 @@ $rustKB = [Math]::Round((Get-Item $CopiedVisionExe).Length / 1KB, 1)
 Write-Host ("      Bundled standalone bin/vision_hook.exe ({0} KB, GuardCF=0x{1:X4})" -f $rustKB, $dllChars)
 
 # 5. Bundle adb.exe + required Win32 USB DLLs
-Write-Host "[4/6] Bundling ADB runtime..."
+Write-Host "[3/6] Bundling ADB runtime..."
 $AdbSourceDir = $null
 $AdbCandidates = @(
     "C:\Program Files\Google\Play Games Developer Emulator\current\emulator",
     (Get-Command adb.exe -ErrorAction SilentlyContinue | ForEach-Object { Split-Path $_.Source -Parent })
 )
 foreach ($cand in $AdbCandidates) {
-    if ($cand -and (Test-Path (Join-Path $cand "adb.exe")) -and (Test-Path (Join-Path $cand "AdbWinApi.dll"))) {
+    if ($cand -and (Test-Path (Join-Path $cand "adb.exe")) -and (Test-Path (Join-Path $cand "AdbWinApi.dll")) -and (Test-Path (Join-Path $cand "AdbWinUsbApi.dll"))) {
         $AdbSourceDir = $cand
         break
     }
@@ -201,11 +204,11 @@ if ($AdbSourceDir) {
     }
     Write-Host "      Bundled ADB from $AdbSourceDir"
 } else {
-    Write-Warning "adb.exe not found locally (re-run with -DownloadAdb to fetch official Platform-Tools)."
+    throw "ADB not found locally (re-run with -DownloadAdb to fetch official Platform-Tools)."
 }
 
 # 6. Copy essential runtime assets AND verify + bundle frozen ClashOfClankerSetup.exe (Conduit model)
-Write-Host "[5/6] Copying essential runtime assets and pinned self-updater..."
+Write-Host "[4/6] Copying essential runtime assets and pinned self-updater..."
 New-Item -ItemType Directory -Force -Path (Join-Path $StageDir "OCRimages\cropped images") | Out-Null
 Copy-Item -Force (Join-Path $RepoRoot "OCRimages\cropped images\*.png") (Join-Path $StageDir "OCRimages\cropped images\")
 New-Item -ItemType Directory -Force -Path (Join-Path $StageDir "pinch_test\dist") | Out-Null
@@ -229,7 +232,12 @@ if (-not $SkipPinnedSetup) {
     Write-Host "      Verified & bundled frozen ClashOfClankerSetup.exe (SHA256 $ActualPinHex)"
 }
 
-# Create compressed app payload package (Compress-Archive requires a .zip suffix in PS 5.1)
+& (Join-Path $PSScriptRoot "embed_runtime.ps1") -SkipPinnedSetup:$SkipPinnedSetup
+Build-Controllers
+$BotOutExe = Join-Path $StageDir "ClashOfClanker.exe"
+
+# The immutable web installer validates the separate vision helper in its
+# compatibility payload. Direct downloads use the standalone EXE alone.
 $CleanVer = $Version.TrimStart("v")
 $PkgFileName = "ClashOfClanker-v$CleanVer.pkg"
 $PkgTmpZip = Join-Path $BuildTmp "ClashOfClanker.zip"
@@ -243,7 +251,7 @@ Write-Host "Built versioned app package: $PkgPath ($pkgMB MB)"
 
 # Generate SHA256SUMS.txt (UTF-8 without BOM, LF)
 $ChecksumsPath = Join-Path $DistRoot "SHA256SUMS.txt"
-$HashTargets = @()
+$HashTargets = @($BotOutExe)
 if (-not $SkipPinnedSetup -and (Test-Path -LiteralPath $DistSetupExe -PathType Leaf)) {
     $HashTargets += $DistSetupExe
 }
@@ -282,7 +290,12 @@ if (-not $SkipDefenderScan) {
 }
 
 # Refresh only bundled files. Leave config.ini and scratch history in place.
+Copy-Item -LiteralPath $BotOutExe -Destination $StandaloneExe -Force
 New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
-Copy-Item -Path "$StageDir\*" -Destination $AppDir -Recurse -Force
+Copy-Item -LiteralPath $StandaloneExe -Destination $AppDir -Force
+if ($IncludeVisualizer) {
+    Copy-Item -LiteralPath (Join-Path $StageDir "ClashOfClankerVisualizer.exe") -Destination $AppDir -Force
+}
+Write-Host "Standalone executable: $StandaloneExe"
 Write-Host "Updated local app: $AppDir"
 Write-Host "=== Build Complete ==="

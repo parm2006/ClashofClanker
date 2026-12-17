@@ -534,11 +534,8 @@ class ADBMainFlowSections {
     }
 
     _TryBuilderUpgrade(thresholds, wallUpgradesEnabled, previousFree) {
-        if !this._AllThresholdsMet(thresholds) {
-            this._Log(
-                "Builder upgrade skipped: all three resource thresholds "
-                    "are not met."
-            )
+        if !(thresholds.gold || thresholds.elixir || thresholds.darkElixir) {
+            this._Log("Builder upgrade skipped: no resource meets its threshold.")
             return false
         }
         this._Log("Builder upgrade: capturing a fresh builder-status frame.")
@@ -574,13 +571,20 @@ class ADBMainFlowSections {
             )
             return false
         }
+        if previousFree && builders.free == previousFree {
+            this.Primitives.Do("wait", 1000)
+            frame := this._CaptureFreshFrame("builder")
+            builders := this.Primitives.Do("read_builders_from_frame", frame)
+            if !builders.valid || builders.goblin || builders.free <= (wallUpgradesEnabled ? 1 : 0)
+                return false
+        }
         if previousFree && builders.free != previousFree - 1 {
             this._Log("Builder count did not drop by one. Ending building attempts for this cycle.")
             return false
         }
         this._Log("Builder upgrade: opening Suggested Upgrades.")
         this.Primitives.Do("open_builder_menu")
-        suggestion := this.Primitives.Do("ocr_builder_suggestion")
+        suggestion := this.Primitives.Do("ocr_builder_suggestion", thresholds)
         if !this._HasSuggestion(suggestion) {
             this._Log("Builder upgrade skipped: OCR found no suggestion.")
             this.Primitives.Do("close_drawer")
@@ -591,26 +595,10 @@ class ADBMainFlowSections {
                 "'."
         )
         this.Primitives.Do("tap_builder_suggestion", suggestion)
-        this._Log(
-            "Builder upgrade: tapping the calibrated confirmation "
-                "(1 of 2)."
-        )
-        if !this.Primitives.Do("tap_upgrade_confirm") {
-            this._Log(
-                "Builder upgrade failed: first confirmation tap was not sent."
-            )
-            this.Primitives.Do("clear_upgrade_selection")
-            return false
-        }
-        this.Primitives.Do("wait", 300)
-        this._Log(
-            "Builder upgrade: tapping the calibrated confirmation "
-                "(2 of 2)."
-        )
-        if !this.Primitives.Do("tap_upgrade_confirm") {
-            this._Log(
-                "Builder upgrade failed: second confirmation tap was not sent."
-            )
+        ; The recommended row already opens the dialog. One verified tap
+        ; starts the job. Never send a second blind tap to the village.
+        if !this.Primitives.Do("confirm_building", suggestion) {
+            this._Log("Builder upgrade skipped: resource confirmation was not verified.")
             this.Primitives.Do("clear_upgrade_selection")
             return false
         }
@@ -923,13 +911,6 @@ class ADBMainFlowSections {
         return frame
     }
 
-    _AllThresholdsMet(thresholds) {
-        return IsObject(thresholds)
-            && thresholds.gold
-            && thresholds.elixir
-            && thresholds.darkElixir
-    }
-
     _HasSuggestion(suggestion) {
         return IsObject(suggestion) || suggestion != ""
     }
@@ -1201,10 +1182,11 @@ class ADBRefactorFlowController {
         operations.Do("collect_resources", state.collectorCount)
         thresholds := operations.Do("check_resource_thresholds")
         built := operations.Do("run_builder_upgrade", thresholds, state.wallUpgradesEnabled)
-        walled := operations.Do("run_wall_upgrades", thresholds, state.wallUpgradesEnabled)
-        if state.wallUpgradesEnabled && (built || walled)
+        if built
             thresholds := operations.Do("check_resource_thresholds")
         operations.Do("run_lab_upgrade", thresholds)
+        ; Walls always come last and recheck their own budget and builder count.
+        operations.Do("run_wall_upgrades", thresholds, state.wallUpgradesEnabled)
         operations.Do("tap_main_attack")
         operations.Do("tap_find_match")
     }

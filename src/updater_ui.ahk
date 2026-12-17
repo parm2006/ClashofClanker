@@ -1,3 +1,4 @@
+#Include "bundled_runtime.ahk"
 ; ==============================================================================
 ; Clash of Clanker — Built-In Self-Updater & GUI Update Tab
 ; ==============================================================================
@@ -16,7 +17,7 @@ global UpdateInstallPid := 0
 
 UpdaterGetCurrentVersion() {
     global BOT_VERSION
-    return IsSet(BOT_VERSION) ? BOT_VERSION : "3.0.10"
+    return IsSet(BOT_VERSION) ? BOT_VERSION : "3.0.11"
 }
 
 UpdaterNormalizeVersion(verStr) {
@@ -110,7 +111,7 @@ AddUpdateTabControls(guiObj, tabIdx := 6) {
     global THEMED_CLR_LOG_BG, THEMED_CLR_LOG_FG, THEMED_FONT_MONO
 
     local curVer := UpdaterGetCurrentVersion()
-    local setupExe := UpdaterFindSetupExe(A_ScriptDir, A_IsCompiled)
+    local setupExe := UpdaterFindSetupExe(BotRuntimeDir(), A_IsCompiled)
     local setupDesc := (setupExe != "") ? setupExe : "Not found in app folder (download ClashOfClankerSetup.exe)"
 
     ThemedAddCard(guiObj, tabIdx, 16, 132, 432, 144, "CLASH OF CLANKER UPDATES")
@@ -138,7 +139,7 @@ UpdaterSetLog(summaryLine) {
     if !IsObject(UpdateLogText)
         return
     local curVer := UpdaterGetCurrentVersion()
-    local setupExe := UpdaterFindSetupExe(A_ScriptDir, A_IsCompiled)
+    local setupExe := UpdaterFindSetupExe(BotRuntimeDir(), A_IsCompiled)
     local setupDesc := (setupExe != "") ? setupExe : "Missing (download ClashOfClankerSetup.exe)"
     UpdateLogText.Value := "Installed Version: v" curVer
         . "`nMode: " (A_IsCompiled ? "Installed app" : "Running from source (read-only check)")
@@ -164,7 +165,7 @@ UpdaterStartCheck(silent := false) {
     if UpdateBusy
         return
 
-    local setupExe := UpdaterFindSetupExe(A_ScriptDir, A_IsCompiled)
+    local setupExe := UpdaterFindSetupExe(BotRuntimeDir(), A_IsCompiled)
     if (setupExe == "") {
         if IsObject(UpdateStatusText) && !silent
             UpdateStatusText.Value := "ClashOfClankerSetup.exe was not found in the app folder."
@@ -272,10 +273,10 @@ UpdaterRunInstall(forceUpdate := false) {
     if UpdateBusy
         return
 
-    local setupExe := UpdaterFindSetupExe(A_ScriptDir, A_IsCompiled)
+    local setupExe := UpdaterFindSetupExe(BotRuntimeDir(), A_IsCompiled)
     if !UpdaterCanSelfUpdate(A_ScriptDir, A_IsCompiled, setupExe) {
         MsgBox(
-            "In-app updates require an installed copy of ClashOfClanker.exe with ClashOfClankerSetup.exe beside it.`n`n"
+            "The built-in updater is unavailable. Download a fresh copy of ClashOfClanker.exe.`n`n"
             . "When running from source (ADBcoc_bot.ahk), pull updates via Git or run ClashOfClankerSetup.exe manually.",
             "Clash of Clanker Updater",
             "Iconi")

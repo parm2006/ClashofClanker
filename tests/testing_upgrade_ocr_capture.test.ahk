@@ -2,6 +2,9 @@
 #Warn All, StdOut
 #Include "..\src\OCR.ahk"
 #Include "..\src\upgrade_rows.ahk"
+class WallScreen extends BuildingDrawer {
+}
+RunADBDirectTapAt(*) => false
 
 ; Saved-capture integration test: no ADB connection or input is used.
 global BuilderFaceX := 0, BuilderFaceY := 0
@@ -30,6 +33,46 @@ CheckDrawerFixtures() {
         badge := FramePixels(A_ScriptDir "\fixtures\availability\builders_" free "_of_6.png")
         if BuilderBadgeHasZero(badge) != (free == 0)
             throw Error("Wrong zero-builder reading")
+    }
+    ; Match the annotated list and verify that switching from 16:9 to
+    ; 16:10 leaves both the top and the footer outside the OCR crop.
+    rect := BuilderListRect({x:0,y:40,width:375,height:694})
+    if rect.x != 43 || rect.y != 86 || rect.width != 332 || rect.height != 575
+        throw Error("Scan does not match the marked list")
+    for gameWidth in [1920,1728] {
+        rect := BuilderListRect({x:8,y:30,width:gameWidth,height:1080})
+        if rect.x + rect.width != gameWidth + 8 || rect.width != 516 || rect.y != 102 || rect.height != 895
+            throw Error("Wrong list bounds for " gameWidth "x1080")
+    }
+    sample := BuildingDrawer(A_ScriptDir "\fixtures\upgrades\drawer_blue_list.png")
+    cards := sample.CardTops(sample.w)
+    if cards.Length != 10 || cards[1] > 30 || cards[-1] < 510
+        throw Error("Expected ten full cards from Air Bomb to Crafting Station, found " cards.Length)
+    found := sample.ReadPage(sample.w, "wall", true).best
+    if !found || found.cost != 8000000 || Abs(found.y-100) > 10
+        throw Error("Missed the 8M wall on the marked list")
+    found := sample.ReadPage(sample.w, "builder", true, {gold:true,elixir:false,darkElixir:false}).best
+    if !found || found.currency != "gold" || Abs(found.y-44) > 10
+        throw Error("First affordable building should be the top Air Bomb")
+    for scenario in [["mixed", "gold", 206], ["mixed", "elixir", 118], ["dark", "darkElixir", 340]] {
+        sample := BuildingDrawer(A_ScriptDir "\fixtures\upgrades\drawer_" scenario[1] ".png")
+        bars := {gold:false, elixir:false, darkElixir:false}
+        currency := scenario[2]
+        bars.%currency% := true
+        found := sample.ReadPage(516, "builder", true, bars).best
+        if !found || found.currency != currency || Abs(found.y-scenario[3]) > 22
+            throw Error("Wrong resource row for " currency ": " (found ? found.name : "none"))
+    }
+    sample := BuildingDrawer(A_ScriptDir "\fixtures\upgrades\drawer_mixed.png")
+    found := sample.ReadPage(516, "wall", true).best
+    if !found || found.cost != 8000000 || found.y > 62
+        throw Error("Missed 8M wall at the top of the list")
+    for buttonCase in [["gold","gold"],["crafting","darkElixir"],["gems",""]] {
+        sample := BuildingDrawer(A_ScriptDir "\fixtures\upgrades\building_" buttonCase[1] ".png")
+        for currency in ["gold","elixir","darkElixir"] {
+            if !!sample.BuildingConfirm(currency) != (currency == buttonCase[2])
+                throw Error("Wrong confirm for " buttonCase[1] " using " currency)
+        }
     }
     folder := A_ScriptDir "\fixtures\upgrades\drawer_"
     for size in ["small", "medium", "large"] {

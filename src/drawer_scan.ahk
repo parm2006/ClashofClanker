@@ -37,39 +37,86 @@ class BuildingDrawer extends TextFrame {
         ; OCR only the name line. Two passes, one preserving color and
         ; one isolating bright letters. Either reading can veto a hero.
         first := this.ReadText(.147*width, top, .6*width, .073*width, 900/width)
-        second := this.ReadText(.147*width, top, .6*width, .073*width, 1400/width, 195)
+        second := this.ReadText(.138*width, top, .65*width, .076*width, 1400/width, 195)
         return {name: first != "" ? first : second, alternate: second,
             hero: IsUpgradeHero(first) || IsUpgradeHero(second),
             wall: IsUpgradeWall(first) || IsUpgradeWall(second),
-            y: top + width*.055, top: top}
+            y: top + width*.060, top: top}
     }
 
-    WallCost(row, width) {
+    WhitePrice(row, width) {
         ; Red prices are unaffordable. Only use a readable white cost for
         ; ranking. The stack count next to Wall is the number of segments.
         white := 0, red := 0
         Loop 10 {
-            y := row.top + width*(.078 + A_Index*.003)
+            y := row.top + width*(.074 + A_Index*.004)
             Loop 56 {
-                x := width*(.56 + A_Index*.006)
+                x := width*(.55 + A_Index*.0065)
                 if this.Color(x, y, "red")
                     red++
                 if this.Color(x, y, "white")
                     white++
             }
         }
-        if white < 6 || red > white
+        return white >= 6 && red < white
+    }
+
+    WallCost(row, width) {
+        if !this.WhitePrice(row, width)
             return 0
-        for threshold in [205, 175, 0] {
-            price := this.ReadText(width*.525, row.top + width*.065, width*.41, width*.07, 1200/width, threshold)
-            digits := RegExReplace(StrReplace(StrLower(price), "o", "0"), "[\s,.'’]", "")
-            if RegExMatch(digits, "^[1-9]\d{2,7}$")
-                return Integer(digits)
+        ; A partially scrolled first card can lose the top of its band
+        ; below the fixed heading. Retry higher without crossing the next row.
+        for offset in [.062, .043] {
+            for threshold in [205, 175, 0] {
+                price := this.ReadText(width*.49, row.top + width*offset,
+                    width*.436, width*.077, 1200/width, threshold)
+                digits := RegExReplace(StrReplace(StrLower(price), "o", "0"), "[\s,.'’]", "")
+                if RegExMatch(digits, "^[1-9]\d{2,7}$")
+                    return Integer(digits)
+            }
         }
         return 0
     }
 
-    ReadPage(width, kind, skipHeroes) {
+    ; Match the icon on the same card as the white price. A missing or
+    ; ambiguous icon is never permission to use a different resource.
+    Currency(x, y, radius) {
+        gold := 0, elixir := 0, dark := 0
+        for dx in [-.65, -.32, 0, .32, .65] {
+            for dy in [-.6, -.3, 0, .3, .6] {
+                c := this.Pixel(x + radius*dx, y + radius*dy)
+                r := c >> 16, g := (c >> 8) & 255, b := c & 255
+                if r > 195 && g > 135 && r > b+85 && g > b+65
+                    gold++
+                else if b > 145 && r > 120 && b > g+60 && r > g+50
+                    elixir++
+                else if b < 132 && r < 125 && b > g+8 && r > g+4
+                    dark++
+            }
+        }
+        return gold >= 8 ? "gold" : elixir >= 8 ? "elixir" : dark >= 8 ? "darkElixir" : ""
+    }
+
+    BuildingConfirm(resource) {
+        ; Main upgrade dialog (with or without the Hammer option), then
+        ; individual Crafting Station rows. Reject gem buttons and disabled rows.
+        h := this.h, center := this.w/2
+        for layout in [[.355,.874,.28,.13], [.22,.874,.55,.13],
+            [.587,.257,.19,.08], [.587,.428,.19,.08], [.587,.6,.19,.08]] {
+            x := center + h*layout[1], y := h*layout[2]
+            w := h*layout[3], bh := h*layout[4]
+            if !this.Color(x-w*.39, y-bh*.12, "green") || !this.Color(x+w*.39, y-bh*.12, "green")
+                continue
+            if this.Currency(x+w/2-bh*.29, y+bh*.13, bh*.185) != resource
+                continue
+            label := this.ReadText(x-w*.49, y-bh*.49, w*.98, bh*.94, 180/bh)
+            if RegExMatch(label, "i)\bconfirm\b") && !RegExMatch(label, "i)gems?|hammer")
+                return {x:x, y:y}
+        }
+        return false
+    }
+
+    ReadPage(width, kind, skipHeroes, thresholds := false) {
         rows := this.CardTops(width)
         best := false, signature := ""
         Loop rows.Length {
@@ -87,6 +134,12 @@ class BuildingDrawer extends TextFrame {
                 if row.cost && (!best || row.cost < best.cost)
                     best := row
             } else if !row.wall && StrLen(UpgradeRowName(row.name)) >= 3 {
+                if thresholds {
+                    currency := this.Currency(width*.942, row.top + width*.092, width*.021)
+                    if !currency || !thresholds.%currency% || !this.WhitePrice(row, width)
+                        continue
+                    row.currency := currency
+                }
                 best := row
                 break
             }
@@ -161,12 +214,20 @@ IsBuildingDrawerOpen(frame) {
     return false
 }
 
-ScanBuildingDrawer(kind, selectCandidate, allowScroll, skipHeroes) {
-    viewport := GetADBClientViewportRect()
-    width := viewport.height * .478
-    x := viewport.x + viewport.width - width
-    y := viewport.y + viewport.height * .07
-    h := viewport.height * .82
+; The fixed title and the availability tabs are outside the scrollable
+; card list. Both its width and the height of the fixed bars scale with
+; game height, so a change of aspect ratio only moves the left edge.
+BuilderListRect(viewport) {
+    width := Round(viewport.height * .478)
+    top := Round(viewport.height * .067)
+    bottom := Round(viewport.height * .895)
+    return {x:viewport.x + viewport.width - width, y:viewport.y + top,
+        width:width, height:bottom - top}
+}
+
+ScanBuildingDrawer(kind, selectCandidate, allowScroll, skipHeroes, thresholds := false) {
+    list := BuilderListRect(GetADBClientViewportRect())
+    x := list.x, y := list.y, width := list.width, h := list.height
     path := A_ScriptDir "\scratch\upgrade_" kind "_rows.png"
     scrolling := selectCandidate || allowScroll
     walls := kind == "wall"
@@ -194,23 +255,22 @@ ScanBuildingDrawer(kind, selectCandidate, allowScroll, skipHeroes) {
         }
         crop := SaveADBFrameRegionToPNG(frame, x, y, width, h, path)
         image := BuildingDrawer(path)
-        drawerWidth := crop.width
-        page := image.ReadPage(drawerWidth, kind, skipHeroes)
+        page := image.ReadPage(crop.width, kind, skipHeroes, thresholds)
         image := ""
         row := page.best
         if row {
-            point := ADBFramePointToClient(crop, drawerWidth*.38, row.y)
+            point := ADBFramePointToClient(crop, crop.width*.38, row.y)
             LogMessage("Builder drawer: selecting " row.name " at y=" Round(point.y) ".")
             if selectCandidate && !RunADBTapAt(point.x, point.y, 200)
                 throw Error("Could not select the upgrade row.")
-            return {name: row.name, x: point.x, y: point.y, tapped: selectCandidate,
+            return {name: row.name, currency: row.HasOwnProp("currency") ? row.currency : "", x: point.x, y: point.y, tapped: selectCandidate,
                 cost: kind == "wall" ? row.cost : 0}
         }
-        if !scrolling || A_Index == 18 || (A_Index > 1 && previous == page.signature)
+        if !scrolling || A_Index == 18 || (A_Index > 1 && page.signature != "" && previous == page.signature)
             return ""
         previous := page.signature
-        from := y + h*.93, to := y + h*.62
-        if !RunADBSwipeAt(swipeX, walls ? to : from, swipeX, walls ? from : to, 500)
+        from := y + h*.92, to := y + h*.35
+        if !RunADBSwipeAt(swipeX, walls ? to : from, swipeX, walls ? from : to, 700)
             || !SafeFlowWait(550)
             throw Error("Stopped during upgrade drawer scroll.")
     }

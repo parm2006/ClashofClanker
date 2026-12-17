@@ -4,6 +4,8 @@ UpgradeRowName(text) {
 }
 
 IsUpgradeWall(text) {
+    if RegExMatch(text, "i)^\s*(?:wally|wan|wall)\s*[x×]?\s*\d+\b")
+        return true
     return RegExMatch(text, "i)^\s*[vw][aAeEoOuU01iI][lLiI1t]{1,2}s?(?:\b|\s|$)") != 0
 }
 

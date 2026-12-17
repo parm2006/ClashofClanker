@@ -65,6 +65,11 @@ try {
     Reset()
     TickHabumiWatchdog()
     Check(launched == 0 && killed.Length == 0, "Healthy emulator must remain untouched")
+    HabumiWatchdog.forceRestart := true
+    FakeTick += 2000
+    TickHabumiWatchdog()
+    Check(launched == 1 && killed.Length == 2 && !HabumiWatchdog.forceRestart, "Hourly reboot must cycle healthy Habumi once")
+    Reset()
     fakeAlive := false
     Loop 3 {
         FakeTick += 2000
@@ -89,7 +94,7 @@ try {
     HabumiWatchdog.booting := true
     HabumiWatchdog.deadline := FakeTick - 1
     TickHabumiWatchdog()
-    Check(!HabumiWatchdog.enabled && paused == 1 && launched == 0, "Boot timeout stops and pauses instead of retrying forever")
+    Check(HabumiWatchdog.enabled && paused == 0 && !HabumiWatchdog.booting, "Boot timeout should allow another recovery attempt")
     Reset()
     fakeADB := false
     TickHabumiWatchdog()

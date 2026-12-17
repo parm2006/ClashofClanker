@@ -17,8 +17,13 @@ class LiveADBFlowPrimitives {
 }
 SafeSleep(*) => true
 global OkayTaps := 0, Clears := 0
+ClientToADBPoint(x,y) => {x:x, y:y}
 RunADBDirectTapAt(x,y,*) {
     global OkayTaps
+    if y == UpgradeMoreBtnY {
+        Taps.Push(x "," y)
+        return true
+    }
     if Abs(x - 1133) > 4 || Abs(y - 680) > 4
         throw Error("Tap outside the 1080p Okay button")
     OkayTaps++
@@ -76,6 +81,22 @@ try {
     selected := ScanBuildingDrawer("wall",true,true,true)
     if !selected || selected.cost != 8000000 || Taps.Length != 1 || Swipes != 5
         throw Error("Expected four swipes down, one back and one selection")
+    ; Screenshot 5: connected button x=425..505. The isolated layout
+    ; is 50px left on the same viewport. Neither center is shared.
+    for saved in [466, 416, 438] {
+        target := WallUpgradeMorePoint(693, saved, 605, 466)
+        if target.x < 431 || target.x > 449 || target.y != 605 || (saved == 438 && target.x != saved)
+            throw Error("Upgrade More missed the overlap for mark " saved)
+    }
+    for layout in [["four",true],["three",true],["isolated",false],["connected",false]] {
+        sample := WallScreen(A_ScriptDir "\fixtures\upgrades\wall_" layout[1] ".png")
+        middle := (sample.w - (layout[2] ? sample.h*.478 : 0))/2
+        target := WallUpgradeMorePoint(sample.h, middle, sample.h*.813, middle)
+        if Abs(target.x - middle + sample.h*.036) > 1
+            throw Error("Incorrect shared point on " layout[1])
+    }
+    if WallScreen(A_ScriptDir "\fixtures\upgrades\wall_gold24.png").ConfirmedWallCount("gold",8000000,4) != 3
+        throw Error("Failed the actual 24M Gold confirmation")
     ; No screenshot should be required before Upgrade More and the first Add.
     oneFree := {valid:true,free:1,goblin:false}
     for badgeCase in [{valid:true,free:0,goblin:false},{valid:true,free:2,goblin:false},
@@ -91,7 +112,7 @@ try {
     Taps := []
     if !UpgradeWalls(goldOnly, true) || Frames.Length || Closed || Taps.Length != 4
         throw Error("Expected a single-wall preview with the drawer left open")
-    for tapIndex, expectedPoint in ["579,846","602,843","404,842","735,837"] {
+    for tapIndex, expectedPoint in ["567,846","602,843","404,842","735,837"] {
         if Taps[tapIndex] != expectedPoint
             throw Error("Wrong calibrated tap " tapIndex ": " Taps[tapIndex])
     }

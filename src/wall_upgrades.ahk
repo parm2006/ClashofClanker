@@ -55,6 +55,25 @@ class WallScreen extends BuildingDrawer {
     }
 }
 
+; Add Wall (+1) is centered in both expanded layouts. Before expanding,
+; Upgrade More is centered there for a row and half a slot left for an
+; isolated wall. Aim one quarter-slot left, inside the shared strip.
+WallUpgradeMorePoint(height, markedX, markedY, addX) {
+    offset := (addX - markedX) / height
+    if offset < .025 || offset > .047
+        markedX := Round(addX - height*.036)
+    return {x:markedX, y:markedY}
+}
+
+TapWallUpgradeMore() {
+    global UpgradeMoreBtnX, UpgradeMoreBtnY, AddWall1X
+    target := WallUpgradeMorePoint(GetADBClientViewportRect().height, UpgradeMoreBtnX, UpgradeMoreBtnY, AddWall1X)
+    LogMessage("Wall upgrade: tapping shared Upgrade More area at (" target.x ", " target.y ").")
+    ; Random tap jitter can push an edge mark outside the shared strip.
+    point := ClientToADBPoint(target.x, target.y)
+    return RunADBDirectTapAt(point.x, point.y, 200)
+}
+
 WallUpgradeState(builders, thresholds) {
     eligible := builders.valid && builders.free == 1 && !builders.goblin
     return {
@@ -102,7 +121,7 @@ FindAnyWallInDropdown() {
 
 UpgradeWalls(wallState := "", preview := false) {
     global EnableWallUpgrade, NoUpgrades, IsRunning
-    global UpgradeMoreBtnX, UpgradeMoreBtnY, AddWall1X, AddWall1Y, RemoveWallX, RemoveWallY
+    global AddWall1X, AddWall1Y, RemoveWallX, RemoveWallY
     global GoldUpgradeX, GoldUpgradeY, ElixirUpgradeX, ElixirUpgradeY
     if !EnableWallUpgrade || NoUpgrades || !IsRunning
         return false
@@ -131,14 +150,13 @@ UpgradeWalls(wallState := "", preview := false) {
     if !SafeSleep(1200)
         return false
     ; +1 is the middle button. Its saved position tells us which layout
-    ; the user calibrated. Never replace a marked point with a guessed one.
+    ; the user calibrated (drawer open or closed).
     viewport := GetADBClientViewportRect()
     drawerOpen := AddWall1X < viewport.x + viewport.width/2 - viewport.height*.12
     if !drawerOpen && (!CloseDrawer() || !SafeSleep(450))
         return false
 
-    LogMessage("Wall upgrade: tapping calibrated Upgrade More at (" UpgradeMoreBtnX ", " UpgradeMoreBtnY ").")
-    if !RunADBTapAt(UpgradeMoreBtnX, UpgradeMoreBtnY, 200) || !SafeSleep(650)
+    if !TapWallUpgradeMore() || !SafeSleep(650)
         return false
     count := 1
     Loop 3 {
@@ -185,7 +203,7 @@ UpgradeWalls(wallState := "", preview := false) {
     actualCount := dialog.ConfirmedWallCount(resource, row.cost, count)
     if !actualCount {
         dialog := ""
-        return SkipUpgradeDialog(drawerOpen, "Unverified wall total or currency. No confirmation sent.")
+        return SkipUpgradeDialog(drawerOpen, "Could not verify up to " count " walls at " row.cost " " resource " each. No confirmation sent.")
     }
     if actualCount != count
         LogMessage("Requested " count " wall(s). The dialog confirms " actualCount " at " row.cost " each.")
