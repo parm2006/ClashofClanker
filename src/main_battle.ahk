@@ -277,42 +277,54 @@ class BattleScreen extends FramePixels {
             || this.Color(x, h*0.795, "green")
     }
 
+    TreatOuterRoom() {
+        w := this.w, h := this.h
+        if (w <= 0 || h <= 0)
+            return false
+        tl := 0, tr := 0, bl := 0, br := 0
+        for yr in [0.08, 0.16, 0.24] {
+            y := h * yr
+            for xr in [0.06, 0.14, 0.22] {
+                c := this.Pixel(w * xr, y)
+                if Max(c >> 16, (c >> 8) & 255, c & 255) < 110
+                    tl++
+            }
+            for xr in [0.78, 0.86, 0.94] {
+                c := this.Pixel(w * xr, y)
+                if Max(c >> 16, (c >> 8) & 255, c & 255) < 110
+                    tr++
+            }
+        }
+        if (tl < 5 || tr < 5)
+            return false
+        for yr in [0.58, 0.66, 0.74, 0.82] {
+            y := h * yr
+            for xr in [0.08, 0.14, 0.20, 0.26] {
+                if this.Color(w * xr, y, "wood")
+                    bl++
+            }
+            for xr in [0.74, 0.80, 0.86, 0.92] {
+                if this.Color(w * xr, y, "wood")
+                    br++
+            }
+        }
+        return bl >= 10 && br >= 10
+    }
+
     TreatState() {
-        ; A common wooden board below both the toolbox and the delivered item.
-        ; Ignore active villages or battles so stray table colors cannot false-trigger.
+        ; Detect the treat/snack room solely from its invariant outer bakery wall
+        ; and outer wooden table, ignoring the changing center chest/item/rolling pins.
         if this.InBattle() || this.Village() != "battle"
             return ""
         if this.StarBonusModal()
             return "star_bonus"
+        if !this.TreatOuterRoom()
+            return ""
         h := this.h, x := this.w / 2
-        woodTable := this.Color(x, h*.65, "wood")
-            && this.Color(x - h*.20, h*.60, "wood")
-            && this.Color(x + h*.20, h*.60, "wood")
-        wideWood := this.Color(x - h*.30, h*.75, "wood")
-            && this.Color(x + h*.30, h*.75, "wood")
-            && this.Color(x - h*.30, h*.88, "wood")
-            && this.Color(x + h*.30, h*.88, "wood")
-        pinStrip := this.Color(x - h*.10, h*.82, "pinStrip")
-            && this.Color(x + h*.10, h*.82, "pinStrip")
-        contBtn := this.Color(x - h*.10, h*.82, "green")
-            && this.Color(x + h*.10, h*.82, "green")
-            && this.Color(x - h*.10, h*.89, "green")
-            && this.Color(x + h*.10, h*.89, "green")
-        if ((this.Color(x, h*.65, "wood") || this.Color(x, h*.65, "gold"))
-            && this.Color(x - h*.11, h*.40, "red") && this.Color(x + h*.10, h*.40, "red")
-            && this.Color(x - h*.07, h*.65, "gold") && this.Color(x, h*.65, "gold")
-            && pinStrip)
-            || (wideWood && pinStrip && !contBtn)
-            return "treat"
-        shadow := false
-        for yy in [0.69, 0.70, 0.71, 0.72] {
-            if this.Color(x, h * yy, "black") {
-                shadow := true
-                break
-            }
-        }
-        if (woodTable || wideWood) && shadow && contBtn
-            return "continue"
-        return ""
+        contBtn := this.Color(x - h*.08, h*.835, "green")
+            && this.Color(x + h*.08, h*.835, "green")
+            && this.Color(x - h*.08, h*.89, "green")
+            && this.Color(x + h*.08, h*.89, "green")
+        return contBtn ? "continue" : "treat"
     }
 }

@@ -1,7 +1,7 @@
 #Requires AutoHotkey v2.0
 ;@Ahk2Exe-SetName Clash of Clanker
 ;@Ahk2Exe-SetDescription Clash of Clanker — Background ADB Clash of Clans Bot
-;@Ahk2Exe-SetVersion 3.0.9.0
+;@Ahk2Exe-SetVersion 3.0.10.0
 ;@Ahk2Exe-SetCompanyName parm2006
 ;@Ahk2Exe-SetCopyright Copyright (C) parm2006 (GNU GPL v3)
 ;@Ahk2Exe-SetOrigFilename ClashOfClanker.exe
@@ -41,7 +41,7 @@ SetTitleMatchMode 2
 ; ==============================================================================
 ; CONFIGURATION VARIABLES (GLOBAL DEFAULTS)
 ; ==============================================================================
-global BOT_VERSION := "3.0.9"
+global BOT_VERSION := "3.0.10"
 global TargetWindowTitle := "Clash of Clans"
 global ButtonDelta := 5
 global DeployDelta := 15
@@ -3992,10 +3992,12 @@ ClearLiveTreatBoxIfPresent(stageLabel := "", waitForPopupMs := 0) {
     clearedAny := false
     justClaimed := false
     afterClaimPolls := 0
+    justTappedTreat := false
+    settlePolls := 0
     claimAttempts := 0
-    actionCount := 0
+    treatTapCount := 0
     watchDeadline := waitForPopupMs > 0 ? A_TickCount + waitForPopupMs : 0
-    Loop 24 {
+    Loop 40 {
         if BotRunGuard.Cancelled || BotRunGuard.ReloadRequested || !(IsRunning || IsBBRunning || IsStarting)
             return clearedAny
         screen := ""
@@ -4018,9 +4020,18 @@ ClearLiveTreatBoxIfPresent(stageLabel := "", waitForPopupMs := 0) {
             }
         }
         if (treatState == "") {
+            village := screen.Village()
+            if (village == "main" || village == "builder")
+                justTappedTreat := false
             if (justClaimed && afterClaimPolls < 4) {
                 afterClaimPolls += 1
                 if !SafeSleep(800)
+                    return clearedAny
+                continue
+            }
+            if (justTappedTreat && village == "battle" && settlePolls < 3) {
+                settlePolls += 1
+                if !SafeSleep(650)
                     return clearedAny
                 continue
             }
@@ -4031,9 +4042,6 @@ ClearLiveTreatBoxIfPresent(stageLabel := "", waitForPopupMs := 0) {
             }
             return clearedAny
         }
-        if (actionCount >= 8)
-            return clearedAny
-        actionCount += 1
         clearedAny := true
         if (treatState == "star_bonus") {
             if (claimAttempts >= 2)
@@ -4050,25 +4058,21 @@ ClearLiveTreatBoxIfPresent(stageLabel := "", waitForPopupMs := 0) {
             }
             justClaimed := true
             afterClaimPolls := 0
+            justTappedTreat := false
             if !SafeSleep(1200)
                 return clearedAny
             continue
         }
         justClaimed := false
-        if (treatState == "treat") {
-            LogMessage("Treat/chest screen detected (" stageLabel "): tapping Return Home 5 times.")
-            Loop 5 {
-                BotRunGuard.Check()
-                RunADBTapAt(ReturnHomeClickX, ReturnHomeClickY, 200)
-                if !SafeSleep(550)
-                    return clearedAny
-            }
-        } else {
-            LogMessage("Treat Continue screen detected (" stageLabel "): tapping Return Home / Continue.")
-            BotRunGuard.Check()
-            RunADBTapAt(ReturnHomeClickX, ReturnHomeClickY, 200)
-        }
-        if !SafeSleep(900)
+        if (treatTapCount >= 25)
+            return clearedAny
+        treatTapCount += 1
+        justTappedTreat := true
+        settlePolls := 0
+        LogMessage("Treat room detected (" stageLabel ", " treatState "): tapping Return Home (" treatTapCount ").")
+        BotRunGuard.Check()
+        RunADBTapAt(ReturnHomeClickX, ReturnHomeClickY, 200)
+        if !SafeSleep(treatState == "continue" ? 800 : 550)
             return clearedAny
     }
     return clearedAny

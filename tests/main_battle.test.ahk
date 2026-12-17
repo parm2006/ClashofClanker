@@ -14,18 +14,21 @@ try {
     sections.ReturnMainHome()
     Assert(trace.HomeTaps == 1, "Only tap Return Home on results")
 
-    trace.States := ["results", "treat", "treat", "treat", "treat", "treat", "treat", "continue", "continue", "home"]
+    trace.States := ["results", "treat", "treat", "treat", "treat", "treat", "treat", "continue", "home"]
     sections.ReturnMainHome()
-    Assert(trace.HomeTaps == 8, "Results, at most five box taps, then one Continue")
+    Assert(trace.HomeTaps == 9, "Results, six box taps, then Continue until home appears")
     trace.States := ["treat", "home"]
     sections.ReturnMainHome()
-    Assert(trace.HomeTaps == 9, "Stop immediately when home appears")
+    Assert(trace.HomeTaps == 10, "Stop immediately when home appears")
     trace.States := ["results", "star_bonus", "treat", "treat", "treat", "treat", "treat", "continue", "home"]
     sections.ReturnMainHome()
-    Assert(trace.ClaimTaps == 1 && trace.HomeTaps == 16, "Tap Star Bonus Claim before 5 treat taps and Continue")
+    Assert(trace.ClaimTaps == 1 && trace.HomeTaps == 17, "Tap Star Bonus Claim before 5 treat taps and Continue")
+    trace.States := ["results", "star_bonus", "treat", "treat", "continue", "treat", "treat", "continue", "home"]
+    sections.ReturnMainHome()
+    Assert(trace.ClaimTaps == 2 && trace.HomeTaps == 24, "Keep tapping Return Home across multiple consecutive treat boxes and Continues")
     trace.States := ["star_bonus", "star_bonus", "treat", "continue", "home"]
     sections.ReturnMainHome()
-    Assert(trace.ClaimTaps == 3 && trace.ClaimForceOCRFlags.Length == 3 && !trace.ClaimForceOCRFlags[1] && !trace.ClaimForceOCRFlags[2] && trace.ClaimForceOCRFlags[3] && trace.HomeTaps == 18, "Second Star Bonus Claim attempt must force fresh OCR")
+    Assert(trace.ClaimTaps == 4 && trace.ClaimForceOCRFlags.Length == 4 && !trace.ClaimForceOCRFlags[3] && trace.ClaimForceOCRFlags[4] && trace.HomeTaps == 26, "Second Star Bonus Claim attempt must force fresh OCR")
     middle := MainDeploymentMidpoint({startX: 800, startY: 125, endX: 120, endY: 500})
     Assert(middle.x == 460 && middle.y == 312.5, "Heroes and siege share the line center")
     ConfigureADBClientMapping(0, 0, 960, 540, 1920, 1080)
@@ -91,6 +94,8 @@ try {
     Assert(BattleScreen(sbHomeBuf, tw, th, 16).TreatState() == "", "Must never false-trigger Star Bonus modal on Main Village")
     homeBuf := MakeTreatBuffer(tw, th, "continue", true)
     Assert(BattleScreen(homeBuf, tw, th, 16).TreatState() == "", "Must never false-trigger TreatState on Main Village")
+    blankBuf := MakeTreatBuffer(tw, th, "blank_dark", false)
+    Assert(BattleScreen(blankBuf, tw, th, 16).TreatState() == "", "Dark frame without outer wooden table must not trigger TreatState")
 
     FileAppend("PASS: main deployment, shifted spells, timers, rewards, speed, star bonus claim, treat/continue states and results.`n", "*")
     ExitApp 0
@@ -110,27 +115,24 @@ SetRawRGBA(buf, w, h, x, y, r, g, b) {
 MakeTreatBuffer(w, h, kind, withMainVillageHud := false) {
     buf := Buffer(16 + w * h * 4, 0)
     x := w / 2
-    if (kind == "continue" || kind == "treat_box") {
-        SetRawRGBA(buf, w, h, x, h * 0.65, 167, 119, 39)
-        SetRawRGBA(buf, w, h, x - h * 0.20, h * 0.60, 183, 135, 53)
-        SetRawRGBA(buf, w, h, x + h * 0.20, h * 0.60, 182, 133, 49)
+    if (kind == "continue" || kind == "treat_box" || kind == "treat_chest") {
+        ; Outer bakery backdrop (top-left & top-right) + outer wooden table (bottom-left & bottom-right).
+        for yr in [0.08, 0.16, 0.24] {
+            for xr in [0.06, 0.14, 0.22, 0.78, 0.86, 0.94]
+                SetRawRGBA(buf, w, h, w * xr, h * yr, 45, 36, 40)
+        }
+        for yr in [0.58, 0.66, 0.74, 0.82] {
+            for xr in [0.08, 0.14, 0.20, 0.26, 0.74, 0.80, 0.86, 0.92]
+                SetRawRGBA(buf, w, h, w * xr, h * yr, 155, 108, 52)
+        }
     }
     if (kind == "continue") {
-        SetRawRGBA(buf, w, h, x, h * 0.70, 63, 38, 1)
-        for pt in [[x - h * 0.10, h * 0.82], [x + h * 0.10, h * 0.82], [x - h * 0.10, h * 0.89], [x + h * 0.10, h * 0.89]]
+        for pt in [[x - h * 0.08, h * 0.835], [x + h * 0.08, h * 0.835], [x - h * 0.08, h * 0.89], [x + h * 0.08, h * 0.89]]
             SetRawRGBA(buf, w, h, pt[1], pt[2], 139, 212, 58)
-    } else if (kind == "treat_box") {
-        SetRawRGBA(buf, w, h, x - h * 0.11, h * 0.40, 200, 40, 40)
-        SetRawRGBA(buf, w, h, x + h * 0.10, h * 0.40, 200, 40, 40)
-        SetRawRGBA(buf, w, h, x - h * 0.07, h * 0.65, 220, 180, 50)
-        SetRawRGBA(buf, w, h, x, h * 0.65, 220, 180, 50)
-        SetRawRGBA(buf, w, h, x - h * 0.10, h * 0.82, 90, 65, 45)
-        SetRawRGBA(buf, w, h, x + h * 0.10, h * 0.82, 90, 65, 45)
     } else if (kind == "treat_chest") {
-        for pt in [[x - h * 0.30, h * 0.75], [x + h * 0.30, h * 0.75], [x - h * 0.30, h * 0.88], [x + h * 0.30, h * 0.88]]
-            SetRawRGBA(buf, w, h, pt[1], pt[2], 165, 110, 40)
-        SetRawRGBA(buf, w, h, x - h * 0.10, h * 0.82, 90, 65, 45)
-        SetRawRGBA(buf, w, h, x + h * 0.10, h * 0.82, 90, 65, 45)
+        ; Paint arbitrary bright colors in center/rolling-pin zones to prove center is ignored.
+        for pt in [[x, h * 0.50], [x, h * 0.65], [x - h * 0.08, h * 0.835], [x + h * 0.08, h * 0.835]]
+            SetRawRGBA(buf, w, h, pt[1], pt[2], 80, 220, 240)
     } else if (kind == "star_bonus") {
         for pt in [[x - h * 0.35, h * 0.17], [x + h * 0.35, h * 0.17], [x - h * 0.45, h * 0.48], [x + h * 0.45, h * 0.48]]
             SetRawRGBA(buf, w, h, pt[1], pt[2], 111, 76, 59)
