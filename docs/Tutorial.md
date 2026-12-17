@@ -133,7 +133,7 @@ Open the **Update** tab inside Clash of Clanker and click **Update Now** (or **F
    Double-click **`ADBcoc_bot.ahk`** to run from source, or **`ADBcoc_bot_click_visualizer.ahk`** (with main bot closed) to inspect/test live taps and OCR regions.
 3. **Build binaries:**
    ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build_release.ps1 -Version "3.0.12"
+   powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build_release.ps1 -Version "3.0.13"
    powershell -NoProfile -File packaging/test_standalone.ps1
    ```
 

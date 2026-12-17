@@ -27,13 +27,13 @@ foreach ($name in $sharedBehavior) {
     }
 }
 $clear = Get-RuntimeBlock $main 'FlowClearTap'
-if (!$clear.Contains('viewport.x + 1, viewport.y + 1') -or !$clear.Contains('IsBuildingDrawerOpen') -or
+if (!$clear.Contains('viewport.height * .045') -or !$clear.Contains('viewport.height * .67') -or !$clear.Contains('IsBuildingDrawerOpen') -or
     $clear.Contains('WarLogo') -or ([regex]::Matches($clear, 'RunADBTapAt\(')).Count -ne 2) {
-    throw 'FlowClearTap must tap top-left of viewport twice and close any open builder drawer.'
+    throw 'FlowClearTap must tap the far-left side margin twice and close any open builder drawer.'
 }
 $clearFallback = Get-RuntimeBlock $main 'FlowClearTapFallback'
-if (!$clearFallback.Contains('viewport.height * .52') -or !$clearFallback.Contains('IsBuildingDrawerOpen')) {
-    throw 'FlowClearTapFallback must close any open drawer and tap the fallback grass gap above Shop.'
+if (!$clearFallback.Contains('viewport.height * .41') -or !$clearFallback.Contains('IsBuildingDrawerOpen')) {
+    throw 'FlowClearTapFallback must close any open drawer and tap safely above Shop.'
 }
 $support = Get-Content -Raw (Join-Path $PSScriptRoot '..\src\ADBcocbotrefactor_support.ahk')
 $manual = Get-Content -Raw (Join-Path $PSScriptRoot '..\src\visualizer_manual_actions.ahk')

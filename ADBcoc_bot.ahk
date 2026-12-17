@@ -1,7 +1,7 @@
 #Requires AutoHotkey v2.0
 ;@Ahk2Exe-SetName Clash of Clanker
 ;@Ahk2Exe-SetDescription Clash of Clanker — Background ADB Clash of Clans Bot
-;@Ahk2Exe-SetVersion 3.0.12.0
+;@Ahk2Exe-SetVersion 3.0.13.0
 ;@Ahk2Exe-SetCompanyName parm2006
 ;@Ahk2Exe-SetCopyright Copyright (C) parm2006 (GNU GPL v3)
 ;@Ahk2Exe-SetOrigFilename ClashOfClanker.exe
@@ -44,7 +44,7 @@ SetTitleMatchMode 2
 ; ==============================================================================
 ; CONFIGURATION VARIABLES (GLOBAL DEFAULTS)
 ; ==============================================================================
-global BOT_VERSION := "3.0.12"
+global BOT_VERSION := "3.0.13"
 global TargetWindowTitle := "Clash of Clans"
 global ButtonDelta := 5
 global DeployDelta := 15
@@ -3986,13 +3986,15 @@ ClearingClick() {
 }
 
 FlowClearTap() {
-    ; Tap top-left of the Android viewport twice (resolution-independent,
-    ; stays clear of the right-side drawer and Builder's Apprentice icon),
+    ; Tap the empty far-left ocean/side margin twice (below Clan Chat, above
+    ; Battle, well away from top-left Profile and right-side Shop/drawer),
     ; then close the right-side builder drawer if its red X is visible.
     viewport := GetADBClientViewportRect()
-    ok := RunADBTapAt(viewport.x + 1, viewport.y + 1, 80)
+    clearX := viewport.x + viewport.height * .045
+    clearY := viewport.y + viewport.height * .67
+    ok := RunADBTapAt(clearX, clearY, 80)
     if ok && SafeFlowWait(220)
-        ok := RunADBTapAt(viewport.x + 1, viewport.y + 1, 80)
+        ok := RunADBTapAt(clearX, clearY, 80)
     if ok && SafeFlowWait(220) {
         try {
             framePath := CaptureADBFrame(true)
@@ -4005,17 +4007,19 @@ FlowClearTap() {
 
 FlowClearTapFallback() {
     ; Fallback clear when village detection still fails: close any open
-    ; drawer, tap top-left once more, then tap the empty grass above Shop.
+    ; drawer, tap the far-left side margin once more, then tap the right side
+    ; sufficiently above Shop (below Builder's Apprentice at 0.38h, well above
+    ; Shop at 0.445h so tap randomization cannot hit Shop).
     try {
         framePath := CaptureADBFrame(true)
         if FileExist(framePath) && IsBuildingDrawerOpen(FramePixels(framePath))
             CloseDrawer()
     }
     viewport := GetADBClientViewportRect()
-    ok := RunADBTapAt(viewport.x + 1, viewport.y + 1, 80)
+    ok := RunADBTapAt(viewport.x + viewport.height * .045, viewport.y + viewport.height * .67, 80)
     if ok && SafeFlowWait(220)
         ok := RunADBTapAt(viewport.x + viewport.width - viewport.height * .05,
-            viewport.y + viewport.height * .52, 80)
+            viewport.y + viewport.height * .41, 80)
     return ok
 }
 
