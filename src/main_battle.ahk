@@ -253,11 +253,37 @@ class BattleScreen extends FramePixels {
         return false
     }
 
+    StarBonusModal() {
+        if this.InBattle() || this.Village() != "battle"
+            return false
+        h := this.h, x := this.w / 2
+        woodPanel := this.Color(x - h*0.35, h*0.17, "wood")
+            && this.Color(x + h*0.35, h*0.17, "wood")
+            && this.Color(x - h*0.45, h*0.48, "wood")
+            && this.Color(x + h*0.45, h*0.48, "wood")
+        stars := this.Color(x, h*0.32, "white")
+            && this.Color(x - h*0.18, h*0.32, "white")
+            && this.Color(x + h*0.18, h*0.32, "white")
+        claimGreen := this.Color(x + h*0.04, h*0.76, "green")
+            && this.Color(x + h*0.04, h*0.835, "green")
+            && this.Color(x + h*0.11, h*0.795, "green")
+        return woodPanel && stars && claimGreen
+    }
+
+    HasCenteredGreenButton() {
+        h := this.h, x := this.w / 2
+        return this.Color(x + h*0.04, h*0.76, "green")
+            || this.Color(x + h*0.04, h*0.835, "green")
+            || this.Color(x, h*0.795, "green")
+    }
+
     TreatState() {
         ; A common wooden board below both the toolbox and the delivered item.
         ; Ignore active villages or battles so stray table colors cannot false-trigger.
         if this.InBattle() || this.Village() != "battle"
             return ""
+        if this.StarBonusModal()
+            return "star_bonus"
         h := this.h, x := this.w / 2
         woodTable := this.Color(x, h*.65, "wood")
             && this.Color(x - h*.20, h*.60, "wood")

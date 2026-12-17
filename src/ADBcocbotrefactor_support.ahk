@@ -842,12 +842,26 @@ class ADBMainFlowSections {
 
     ReturnMainHome() {
         ; Poll actual battle UI. Blind double taps here used to hit live slots.
-        treatTaps := 0, continued := false
+        treatTaps := 0, starBonusTaps := 0, continued := false
         deadline := A_TickCount + 240000
         while A_TickCount < deadline {
             battleState := this.Primitives.Do("poll_battle")
             if battleState == "home"
                 return true
+            if battleState == "star_bonus" {
+                if starBonusTaps < 2 {
+                    starBonusTaps++
+                    treatTaps := 0
+                    continued := false
+                    this._Log("Star Bonus modal: tapping Claim (" starBonusTaps "/2).")
+                    if !this.Primitives.Do("tap_star_bonus_claim", starBonusTaps > 1)
+                        throw Error("Star Bonus Claim tap failed. Check the ADB connection.")
+                    this.Primitives.Do("wait", 1500)
+                } else {
+                    this.Primitives.Do("wait", 650)
+                }
+                continue
+            }
             ; Re-read after every tap. Never finish a fixed burst on the village.
             if battleState == "treat" && treatTaps < 5 && !continued {
                 treatTaps++

@@ -1,15 +1,20 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $source = Get-Content (Join-Path $root 'src/habumi_watchdog.ahk') -Raw
+if ($source -match 'winmgmts|Win32_Process|ExecQuery') {
+    throw 'src/habumi_watchdog.ahk must not rely on WMI/winmgmts (fails with 0x80004005).'
+}
 $start = $source.IndexOf('TickHabumiWatchdog() {')
 $end = $source.IndexOf('WaitForHabumiWatchdog(', $start)
 $tick = $source.Substring($start, $end - $start)
+$helpersEnd = $source.IndexOf('ResolveHabumiBinDir()')
+$processHelpers = $source.Substring(0, $helpersEnd)
 # Execute the actual state machine with native boundaries replaced by recording fakes.
 $tick = $tick.Replace('A_TickCount', 'FakeTick').Replace('ProcessGetPath(', 'FakeProcessPath(').Replace('ProcessClose(', 'FakeClose(').Replace('Run(', 'FakeLaunch(')
 $test = @'
 #Requires AutoHotkey v2.0
 #Warn All, StdOut
-global HabumiWatchdog := {}, FakeTick := 10000, fakeAlive := true, fakeADB := true, killed := [], launched := 0, paused := 0
+global FakeTick := 10000, fakeAlive := true, fakeADB := true, killed := [], launched := 0, paused := 0
 global ADBConnectionSerial := "cached", ADBHelperSerial := "cached", ADBDisplaySerial := "cached"
 Reset() {
     global HabumiWatchdog, killed, launched, fakeAlive, fakeADB, FakeTick
@@ -54,7 +59,7 @@ Check(value, message) {
         throw Error(message)
 }
 '@
-$test += "`n" + $tick + @'
+$test += "`n" + $processHelpers + "`n" + $tick + @'
 
 try {
     Reset()
@@ -99,7 +104,20 @@ try {
         TickHabumiWatchdog()
     }
     Check(launched == 1, "Persistent ADB loss restarts even with the Android window present")
-    FileAppend("PASS: missing window OR ADB loss, transient failures, healthy, confirmed crash, exact-PID cleanup, boot grace, reconnection cache, Pause, and boot timeout.`n", "*")
+
+    ; Test Win32 Toolhelp32 process helper & Habumi 0.2.x nested installation path matcher.
+    selfPids := HabumiListProcessIdsByName("AutoHotkey64.exe")
+    Check(selfPids.Length >= 1, "Toolhelp32 must enumerate running processes without WMI")
+    Check(HabumiRootDirFromBin("C:\Users\u\Habumi\runtime\bin") == "C:\Users\u\Habumi", "Strip nested runtime\bin suffix")
+    Check(HabumiRootDirFromBin("C:\Users\u\Habumi-Trial\runtime-package\runtime\bin") == "C:\Users\u\Habumi-Trial", "Strip runtime-package\runtime\bin suffix")
+    HabumiWatchdog := {bin:"C:\Users\u\Habumi", root:"C:\Users\u\Habumi"}
+    Check(HabumiPathMatchesInstallation("C:\Users\u\Habumi\Habumi.exe", "Habumi.exe"), "Match top-level Habumi.exe")
+    Check(HabumiPathMatchesInstallation("C:\Users\u\Habumi\runtime\bin\qemu-nostro.exe", "qemu-nostro.exe"), "Match nested runtime\bin qemu-nostro.exe")
+    Check(!HabumiPathMatchesInstallation("C:\Other\Habumi\runtime\bin\qemu-nostro.exe", "qemu-nostro.exe"), "Reject unrelated Habumi installation")
+    HabumiWatchdog := {bin:"C:\fixture", root:""}
+    Check(HabumiPathMatchesInstallation("C:\fixture\qemu-nostro.exe", "qemu-nostro.exe"), "Match flat installation layout")
+
+    FileAppend("PASS: missing window OR ADB loss, WMI-free Toolhelp32 + Habumi 0.2.x matching, transient failures, healthy, confirmed crash, exact-PID cleanup, boot grace, reconnection cache, Pause, and boot timeout.`n", "*")
     ExitApp(0)
 } catch as failure {
     FileAppend("FAIL: " failure.Message "`n", "*")

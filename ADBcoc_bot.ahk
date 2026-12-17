@@ -1,7 +1,7 @@
 #Requires AutoHotkey v2.0
 ;@Ahk2Exe-SetName Clash of Clanker
 ;@Ahk2Exe-SetDescription Clash of Clanker — Background ADB Clash of Clans Bot
-;@Ahk2Exe-SetVersion 3.0.8.0
+;@Ahk2Exe-SetVersion 3.0.9.0
 ;@Ahk2Exe-SetCompanyName parm2006
 ;@Ahk2Exe-SetCopyright Copyright (C) parm2006 (GNU GPL v3)
 ;@Ahk2Exe-SetOrigFilename ClashOfClanker.exe
@@ -26,6 +26,7 @@ Persistent(true)
 #include "src/bot_runtime.ahk"
 #include "src/session_reload.ahk"
 #include "src/main_battle.ahk"
+#include "src/star_bonus_claim.ahk"
 #include "src/upgrade_settings.ahk"
 #include "src/settings_autosave.ahk"
 #include "src/upgrade_rows.ahk"
@@ -40,7 +41,7 @@ SetTitleMatchMode 2
 ; ==============================================================================
 ; CONFIGURATION VARIABLES (GLOBAL DEFAULTS)
 ; ==============================================================================
-global BOT_VERSION := "3.0.8"
+global BOT_VERSION := "3.0.9"
 global TargetWindowTitle := "Clash of Clans"
 global ButtonDelta := 5
 global DeployDelta := 15
@@ -87,6 +88,10 @@ global ReturnHomeClickX := 83
 global ReturnHomeClickY := 612
 global ReturnHomeColor := 0xFFFFFF
 global ReturnHomeTolerance := 35
+global StarBonusClaimX := 0
+global StarBonusClaimY := 0
+global StarBonusClaimDisplayW := 0
+global StarBonusClaimDisplayH := 0
 global ClearTapX := 657
 global ClearTapY := 108
 ; --- Builder Base Coordinates & Stars ---
@@ -600,8 +605,19 @@ ResolveADBPath() {
     bundledADB := A_ScriptDir "\bin\adb.exe"
     if (ADBProvider == HABUMI_PROVIDER || ADBProvider == "Habuki") {
         habumiBin := ResolveHabumiBinDir()
-        if (habumiBin != "" && FileExist(habumiBin "\adb.exe"))
-            return habumiBin "\adb.exe"
+        if (habumiBin != "") {
+            habumiRoot := HabumiRootDirFromBin(habumiBin)
+            for adbCandidate in [
+                habumiBin "\adb.exe",
+                habumiBin "\runtime\bin\adb.exe",
+                habumiBin "\runtime-package\runtime\bin\adb.exe",
+                habumiRoot "\runtime\bin\adb.exe",
+                habumiRoot "\runtime-package\runtime\bin\adb.exe"
+            ] {
+                if FileExist(adbCandidate)
+                    return adbCandidate
+            }
+        }
     }
     if (ADBProvider != HABUMI_PROVIDER && ADBProvider != "Habuki" && FileExist(bundledADB))
         return bundledADB
@@ -625,6 +641,9 @@ ResolveADBPath() {
     for candidate in knownPaths {
         if FileExist(candidate)
             return candidate
+    }
+    Loop Files, "C:\Users\" A_UserName "\Habumi*\runtime\bin\adb.exe", "F" {
+        return A_LoopFileFullPath
     }
     Loop Files, "C:\Users\" A_UserName "\Habumi*\runtime-package\runtime\bin\adb.exe", "F" {
         return A_LoopFileFullPath
@@ -1277,6 +1296,7 @@ LoadConfig() {
     global MinGold, MinElixir, EnableLootSearch, EnableWallUpgrade, UpgradeConfirmX, UpgradeConfirmY
     global AttackBtnX, AttackBtnY, FindMatchBtnX, FindMatchBtnY, AttackStartBtnX, AttackStartBtnY
     global ReturnHomeClickX, ReturnHomeClickY, ReturnHomeColor, ReturnHomeTolerance
+    global StarBonusClaimX, StarBonusClaimY, StarBonusClaimDisplayW, StarBonusClaimDisplayH
     global BBAttackBtnX, BBAttackBtnY, BBFindMatchBtnX, BBFindMatchBtnY
     global BBStar1X, BBStar1Y, BBStar2X, BBStar2Y, BBStar3X, BBStar3Y
     global WarLogoX, WarLogoY, WarLogoColor
@@ -1368,6 +1388,10 @@ LoadConfig() {
     ReturnHomeClickY := SafeInteger(IniRead("config.ini", "Coordinates", "ReturnHomeClickY", ""), 612)
     ReturnHomeColor := SafeInteger(IniRead("config.ini", "Coordinates", "ReturnHomeColor", ""), 0xFFFFFF)
     ReturnHomeTolerance := SafeInteger(IniRead("config.ini", "Coordinates", "ReturnHomeTolerance", ""), 35)
+    StarBonusClaimX := SafeInteger(IniRead("config.ini", "Coordinates", "StarBonusClaimX", ""), 0)
+    StarBonusClaimY := SafeInteger(IniRead("config.ini", "Coordinates", "StarBonusClaimY", ""), 0)
+    StarBonusClaimDisplayW := SafeInteger(IniRead("config.ini", "Coordinates", "StarBonusClaimDisplayW", ""), 0)
+    StarBonusClaimDisplayH := SafeInteger(IniRead("config.ini", "Coordinates", "StarBonusClaimDisplayH", ""), 0)
     BBAttackBtnX := SafeInteger(IniRead("config.ini", "Coordinates", "BBAttackBtnX", ""), 100)
     BBAttackBtnY := SafeInteger(IniRead("config.ini", "Coordinates", "BBAttackBtnY", ""), 970)
     BBFindMatchBtnX := SafeInteger(IniRead("config.ini", "Coordinates", "BBFindMatchBtnX", ""), 250)
@@ -1506,6 +1530,7 @@ SaveConfig() {
     global MinGold, MinElixir, EnableLootSearch, EnableWallUpgrade, UpgradeConfirmX, UpgradeConfirmY
     global AttackBtnX, AttackBtnY, FindMatchBtnX, FindMatchBtnY, AttackStartBtnX, AttackStartBtnY
     global ReturnHomeClickX, ReturnHomeClickY, ReturnHomeColor, ReturnHomeTolerance
+    global StarBonusClaimX, StarBonusClaimY, StarBonusClaimDisplayW, StarBonusClaimDisplayH
     global BBAttackBtnX, BBAttackBtnY, BBFindMatchBtnX, BBFindMatchBtnY
     global BBStar1X, BBStar1Y, BBStar2X, BBStar2Y, BBStar3X, BBStar3Y
     global BuilderFaceX, BuilderFaceY, BuilderMenuBottomX, BuilderMenuBottomY, LabFaceX, LabFaceY, UpgradeConfirmX, UpgradeConfirmY
@@ -1567,6 +1592,10 @@ SaveConfig() {
     IniWrite(ReturnHomeClickY, "config.ini", "Coordinates", "ReturnHomeClickY")
     IniWrite(Format("0x{:06X}", ReturnHomeColor), "config.ini", "Coordinates", "ReturnHomeColor")
     IniWrite(ReturnHomeTolerance, "config.ini", "Coordinates", "ReturnHomeTolerance")
+    IniWrite(StarBonusClaimX, "config.ini", "Coordinates", "StarBonusClaimX")
+    IniWrite(StarBonusClaimY, "config.ini", "Coordinates", "StarBonusClaimY")
+    IniWrite(StarBonusClaimDisplayW, "config.ini", "Coordinates", "StarBonusClaimDisplayW")
+    IniWrite(StarBonusClaimDisplayH, "config.ini", "Coordinates", "StarBonusClaimDisplayH")
     IniWrite(BBAttackBtnX, "config.ini", "Coordinates", "BBAttackBtnX")
     IniWrite(BBAttackBtnY, "config.ini", "Coordinates", "BBAttackBtnY")
     IniWrite(BBFindMatchBtnX, "config.ini", "Coordinates", "BBFindMatchBtnX")
@@ -3046,7 +3075,15 @@ class LiveADBFlowPrimitives {
             case "capture_fresh_frame":
                 return this.CaptureFreshFrame(args[1])
             case "detect_village_from_frame":
-                return DetectVillageFromADBFrame(this.RequireFramePath(args[1]))
+                frameObj := args[1]
+                village := DetectVillageFromADBFrame(this.RequireFramePath(frameObj))
+                if (village != "main" && village != "builder"
+                    && (frameObj.section == "village" || frameObj.section == "reconnect")
+                    && ClearLiveTreatBoxIfPresent("village_detect")) {
+                    fresh := this.CaptureFreshFrame(frameObj.section)
+                    return DetectVillageFromADBFrame(this.RequireFramePath(fresh))
+                }
+                return village
             case "start_main_loop":
                 return this.StartMainLoop()
             case "start_builder_loop":
@@ -3137,6 +3174,8 @@ class LiveADBFlowPrimitives {
                 return SendKey(args[1])
             case "tap_return_home":
                 return this.TapReturnHome()
+            case "tap_star_bonus_claim":
+                return ResolveAndTapStarBonusClaim("", args.Length >= 1 ? args[1] : false)
             case "detect_main_home_from_frame":
                 return DetectVillageFromADBFrame(
                     this.RequireFramePath(args[1], "home")
@@ -3446,8 +3485,8 @@ class LiveADBFlowPrimitives {
             "Session completed attacks: " SessionCompletedAttacks
                 " (latest: " village ")."
         )
-        if SafeSleep(1200)
-            ClearLiveTreatBoxIfPresent("post_attack")
+        if SafeSleep(1000)
+            ClearLiveTreatBoxIfPresent("post_attack", 4000)
         return SessionCompletedAttacks
     }
 
@@ -3948,10 +3987,15 @@ FlowClearTap() {
         viewport.y + viewport.height * .373, 80)
 }
 
-ClearLiveTreatBoxIfPresent(stageLabel := "") {
+ClearLiveTreatBoxIfPresent(stageLabel := "", waitForPopupMs := 0) {
     global ReturnHomeClickX, ReturnHomeClickY, IsRunning, IsBBRunning, IsStarting
     clearedAny := false
-    Loop 4 {
+    justClaimed := false
+    afterClaimPolls := 0
+    claimAttempts := 0
+    actionCount := 0
+    watchDeadline := waitForPopupMs > 0 ? A_TickCount + waitForPopupMs : 0
+    Loop 24 {
         if BotRunGuard.Cancelled || BotRunGuard.ReloadRequested || !(IsRunning || IsBBRunning || IsStarting)
             return clearedAny
         screen := ""
@@ -3960,10 +4004,57 @@ ClearLiveTreatBoxIfPresent(stageLabel := "") {
             return clearedAny
         if !IsObject(screen)
             return clearedAny
+        prefoundClaim := false
         treatState := screen.TreatState()
-        if (treatState == "")
+        if (treatState == "" && !screen.InBattle() && screen.Village() == "battle"
+            && !screen.Results() && screen.HasCenteredGreenButton()) {
+            try {
+                claimFrame := CaptureADBFrame(true)
+                prefoundClaim := FindStarBonusClaimPointInFrame(claimFrame, false)
+                if IsObject(prefoundClaim)
+                    treatState := "star_bonus"
+            } catch {
+                ; Ignore OCR probe failure on ambiguous screens.
+            }
+        }
+        if (treatState == "") {
+            if (justClaimed && afterClaimPolls < 4) {
+                afterClaimPolls += 1
+                if !SafeSleep(800)
+                    return clearedAny
+                continue
+            }
+            if (!clearedAny && watchDeadline > 0 && A_TickCount < watchDeadline) {
+                if !SafeSleep(750)
+                    return clearedAny
+                continue
+            }
             return clearedAny
+        }
+        if (actionCount >= 8)
+            return clearedAny
+        actionCount += 1
         clearedAny := true
+        if (treatState == "star_bonus") {
+            if (claimAttempts >= 2)
+                return clearedAny
+            forceOCR := (claimAttempts > 0)
+            claimAttempts += 1
+            LogMessage("Star Bonus modal detected (" stageLabel "): tapping Claim.")
+            try {
+                if !ResolveAndTapStarBonusClaim(screen, forceOCR, prefoundClaim)
+                    return clearedAny
+            } catch as err {
+                LogMessage("Star Bonus Claim failed (" stageLabel "): " err.Message)
+                return clearedAny
+            }
+            justClaimed := true
+            afterClaimPolls := 0
+            if !SafeSleep(1200)
+                return clearedAny
+            continue
+        }
+        justClaimed := false
         if (treatState == "treat") {
             LogMessage("Treat/chest screen detected (" stageLabel "): tapping Return Home 5 times.")
             Loop 5 {

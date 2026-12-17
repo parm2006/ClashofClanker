@@ -1,23 +1,88 @@
-global HabumiWatchdog := {enabled: false, booting: false, missing: 0, deadline: 0, launched: 0, epoch: 0, consumed: 0, bin: "", probe: 0}
+global HabumiWatchdog := {enabled: false, booting: false, missing: 0, deadline: 0, launched: 0, epoch: 0, consumed: 0, bin: "", root: "", probe: 0}
 
-ResolveHabumiBinDir() {
+HabumiListProcessIdsByName(targetName) {
+    targetLower := StrLower(targetName)
+    pids := []
+    snap := DllCall("kernel32\CreateToolhelp32Snapshot", "uint", 0x2, "uint", 0, "ptr")
+    if (snap == -1 || snap == 0)
+        return pids
     try {
-        for process in ComObjGet("winmgmts:").ExecQuery("SELECT ProcessId FROM Win32_Process WHERE Name='Habumi.exe' OR Name='qemu-nostro.exe'") {
-            try {
-                SplitPath(ProcessGetPath(process.ProcessId), , &procDir)
-                if (procDir != "" && FileExist(procDir "\Habumi.exe"))
-                    return procDir
+        structSize := (A_PtrSize == 8) ? 568 : 556
+        exeOffset := (A_PtrSize == 8) ? 44 : 36
+        entry := Buffer(structSize, 0)
+        NumPut("uint", structSize, entry, 0)
+        if DllCall("kernel32\Process32FirstW", "ptr", snap, "ptr", entry, "int") {
+            Loop {
+                exeName := StrGet(entry.Ptr + exeOffset, 260, "UTF-16")
+                if (StrLower(exeName) == targetLower)
+                    pids.Push(NumGet(entry, 8, "uint"))
+                if !DllCall("kernel32\Process32NextW", "ptr", snap, "ptr", entry, "int")
+                    break
             }
         }
-    } catch {
-        ; Continue to configured and standard Habumi installation paths.
+    } finally {
+        DllCall("kernel32\CloseHandle", "ptr", snap)
+    }
+    return pids
+}
+
+HabumiRootDirFromBin(binDir) {
+    clean := RTrim(binDir, "\/")
+    if (clean == "")
+        return ""
+    stripped := RegExReplace(clean, "i)[\\/](?:runtime-package[\\/])?runtime[\\/]bin$", "")
+    return (stripped != "") ? stripped : clean
+}
+
+HabumiFindLauncherFromDir(startDir) {
+    cur := RTrim(startDir, "\/")
+    Loop 4 {
+        if (cur == "")
+            break
+        if FileExist(cur "\Habumi.exe")
+            return cur
+        SplitPath(cur, , &parentDir)
+        if (parentDir == "" || parentDir == cur)
+            break
+        cur := RTrim(parentDir, "\/")
+    }
+    return ""
+}
+
+HabumiPathMatchesInstallation(procPath, name) {
+    global HabumiWatchdog
+    if (procPath == "")
+        return false
+    pathLower := StrLower(procPath)
+    suffix := "\" StrLower(name)
+    if (StrLen(pathLower) < StrLen(suffix) || SubStr(pathLower, -StrLen(suffix)) != suffix)
+        return false
+    if (HabumiWatchdog.bin != "" && pathLower == StrLower(RTrim(HabumiWatchdog.bin, "\/") suffix))
+        return true
+    rootDir := (HabumiWatchdog.HasOwnProp("root") && HabumiWatchdog.root != "") ? HabumiWatchdog.root : HabumiRootDirFromBin(HabumiWatchdog.bin)
+    if (rootDir == "")
+        return false
+    return InStr(pathLower, StrLower(RTrim(rootDir, "\/") "\")) == 1
+}
+
+ResolveHabumiBinDir() {
+    for exeName in ["Habumi.exe", "qemu-nostro.exe"] {
+        for pid in HabumiListProcessIdsByName(exeName) {
+            try {
+                SplitPath(ProcessGetPath(pid), , &procDir)
+                found := HabumiFindLauncherFromDir(procDir)
+                if (found != "")
+                    return found
+            }
+        }
     }
 
     customADB := IniRead("config.ini", "ADB", "AdbPath", "")
     if (customADB != "") {
         SplitPath(customADB, , &customDir)
-        if (customDir != "" && FileExist(customDir "\Habumi.exe"))
-            return customDir
+        found := HabumiFindLauncherFromDir(customDir)
+        if (found != "")
+            return found
     }
 
     userHome := EnvGet("USERPROFILE")
@@ -25,9 +90,10 @@ ResolveHabumiBinDir() {
         userHome := "C:\Users\" A_UserName
     localApp := EnvGet("LOCALAPPDATA")
     candidates := [
-        userHome "\Habumi-Trial-20261030\runtime-package\runtime\bin",
+        userHome "\Habumi",
+        userHome "\Habumi\runtime\bin",
         userHome "\Habumi\runtime-package\runtime\bin",
-        userHome "\Habumi"
+        userHome "\Habumi-Trial-20261030\runtime-package\runtime\bin"
     ]
     for cand in candidates {
         if FileExist(cand "\Habumi.exe")
@@ -41,11 +107,17 @@ ResolveHabumiBinDir() {
         if !DirExist(root)
             continue
         Loop Files, RTrim(root, "\/") "\Habumi*", "D" {
+            if FileExist(A_LoopFileFullPath "\Habumi.exe")
+                return A_LoopFileFullPath
+            if FileExist(A_LoopFileFullPath "\runtime\bin\Habumi.exe")
+                return A_LoopFileFullPath "\runtime\bin"
             rtBin := A_LoopFileFullPath "\runtime-package\runtime\bin"
             if FileExist(rtBin "\Habumi.exe")
                 return rtBin
-            if FileExist(A_LoopFileFullPath "\Habumi.exe")
-                return A_LoopFileFullPath
+            Loop Files, A_LoopFileFullPath "\*", "D" {
+                if FileExist(A_LoopFileFullPath "\Habumi.exe")
+                    return A_LoopFileFullPath
+            }
         }
     }
     return ""
@@ -61,6 +133,7 @@ StartHabumiWatchdog() {
     if !FileExist(bin "\Habumi.exe")
         throw Error("Habumi launcher was not found beside the configured ADB executable.")
     HabumiWatchdog.bin := bin
+    HabumiWatchdog.root := HabumiRootDirFromBin(bin)
     HabumiWatchdog.enabled := true
     HabumiWatchdog.booting := false
     HabumiWatchdog.missing := 0
@@ -79,12 +152,11 @@ StopHabumiWatchdog() {
 }
 
 HabumiInstallationPids(name) {
-    global HabumiWatchdog
     pids := []
-    for process in ComObjGet("winmgmts:").ExecQuery("SELECT ProcessId FROM Win32_Process WHERE Name='" name "'") {
+    for pid in HabumiListProcessIdsByName(name) {
         try {
-            if StrLower(ProcessGetPath(process.ProcessId)) == StrLower(HabumiWatchdog.bin "\" name)
-                pids.Push(process.ProcessId)
+            if HabumiPathMatchesInstallation(ProcessGetPath(pid), name)
+                pids.Push(pid)
         }
     }
     return pids
@@ -94,20 +166,34 @@ HabumiAndroidAlive() {
     ; Include hidden/cloaked windows on other virtual desktops; foreground is irrelevant.
     previous := DetectHiddenWindows(true)
     try {
-    for pid in HabumiInstallationPids("qemu-nostro.exe") {
-        for hwnd in WinGetList("ahk_pid " pid) {
-            if WinGetTitle("ahk_id " hwnd) == "Android"
-                return true
+        qemuPids := HabumiInstallationPids("qemu-nostro.exe")
+        for pid in qemuPids {
+            for hwnd in WinGetList("ahk_pid " pid) {
+                title := "", cls := ""
+                try title := WinGetTitle("ahk_id " hwnd)
+                try cls := WinGetClass("ahk_id " hwnd)
+                if (title == "Android" || title == "Habumi" || cls == "winq-finestra")
+                    return true
+            }
         }
-    }
-    ; Some Habumi versions host the Android surface in the launcher process.
-    for pid in HabumiInstallationPids("Habumi.exe") {
-        for hwnd in WinGetList("ahk_pid " pid) {
-            if WinGetTitle("ahk_id " hwnd) == "Android"
-                return HabumiInstallationPids("qemu-nostro.exe").Length > 0
+        ; Some Habumi versions host or embed the Android surface in the launcher process.
+        if (qemuPids.Length > 0) {
+            for pid in HabumiInstallationPids("Habumi.exe") {
+                for hwnd in WinGetList("ahk_pid " pid) {
+                    title := "", cls := ""
+                    try title := WinGetTitle("ahk_id " hwnd)
+                    try cls := WinGetClass("ahk_id " hwnd)
+                    if (title == "Android" || title == "Habumi")
+                        return true
+                    if (cls == "AndroidRuntimeGuscio"
+                        && !InStr(title, "Startup failed")
+                        && !InStr(title, "Stopped")
+                        && !InStr(title, "Shutting down"))
+                        return true
+                }
+            }
         }
-    }
-    return false
+        return false
     } finally {
         DetectHiddenWindows(previous)
     }
@@ -211,7 +297,12 @@ TickHabumiWatchdog() {
                     return
                 ; Recheck identity immediately before closing; never kill by image name.
                 try {
-                    if StrLower(ProcessGetPath(pid)) == StrLower(HabumiWatchdog.bin "\" name)
+                    procPath := StrLower(ProcessGetPath(pid))
+                    rootDir := (HabumiWatchdog.HasOwnProp("root") && HabumiWatchdog.root != "") ? HabumiWatchdog.root : HabumiWatchdog.bin
+                    rootPrefix := StrLower(RTrim(rootDir, "\/") "\")
+                    suffix := "\" StrLower(name)
+                    if (procPath == StrLower(RTrim(HabumiWatchdog.bin, "\/") suffix)
+                        || (InStr(procPath, rootPrefix) == 1 && StrLen(procPath) >= StrLen(suffix) && SubStr(procPath, -StrLen(suffix)) == suffix))
                         ProcessClose(pid)
                 }
             }
