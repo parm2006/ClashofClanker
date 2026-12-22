@@ -6,6 +6,11 @@
 
 global BattleLoadDelay := 1500
 try {
+    for size in [[1920,1080],[1280,720]] {
+        ConfigureADBClientMapping(3, 39, 1225, 722, size[1], size[2])
+        mappedCenter := TranslateClientPointToADB(614, 380.5)
+        Assert(mappedCenter.x == size[1]/2 && mappedCenter.y == size[2]/2, "Offset viewport must scale to the current frame")
+    }
     CheckBuilderPriority()
     state := {collectorCount: 3, wallUpgradesEnabled: false, minGold: 500000, minElixir: 500000}
     manual := TraceOperations()
@@ -26,9 +31,12 @@ try {
     catch
         threw := true
     Assert(threw && !InStr(Join(stopped.Calls), "tap_attack_start"), "A stopped Home stage cannot continue into Attack")
+    loading := TraceOperations("wait_for_clash")
+    try ADBRefactorFlowAPI.RunStartup(loading, {timerMs: 0})
+    Assert(Join(loading.Calls) == "verify_emulator|wait_for_clash|", "Loading must block calibration and taps")
     startup := TraceOperations()
     ADBRefactorFlowAPI.RunStartup(startup, {timerMs: 0})
-    Assert(Join(startup.Calls) == "verify_emulator|verify_calibration|clear_tap|reset_main_viewport|detect_village|start_main_loop|",
+    Assert(Join(startup.Calls) == "verify_emulator|wait_for_clash|verify_calibration|clear_tap|reset_main_viewport|detect_village|start_main_loop|",
         "Startup must clear menus and reset the viewport before detecting and routing the village")
     retry := TraceOperations()
     retry.Villages := ["battle", "main"]

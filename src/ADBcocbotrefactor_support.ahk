@@ -1119,7 +1119,9 @@ class ADBRefactorFlowController {
     RunStartup(operations, state) {
         operations.Do("log", "Startup: verifying emulator and ADB connection.")
         operations.Do("verify_emulator")
-        operations.Do("log", "Startup: emulator and ADB connection verified.")
+        operations.Do("log", "Startup: waiting for Clash to finish loading.")
+        operations.Do("wait_for_clash")
+        state.gameReady := true
         operations.Do("log", "Startup: validating client-to-ADB calibration.")
         operations.Do("verify_calibration")
         operations.Do("log", "Startup: calibration is valid.")

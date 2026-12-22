@@ -8,8 +8,8 @@ fn main() {
         res.set("LegalCopyright", "Copyright (C) parm2006 (GNU GPL v3)");
         res.set("OriginalFilename", "vision_hook.exe");
         res.set("InternalName", "vision_hook");
-        res.set("FileVersion", "3.0.13.0");
-        res.set("ProductVersion", "3.0.13");
+        res.set("FileVersion", "3.0.14.0");
+        res.set("ProductVersion", "3.0.14");
         res.compile().expect("Failed to compile Windows resources for vision_hook.exe");
     }
 }

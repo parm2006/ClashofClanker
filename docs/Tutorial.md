@@ -133,13 +133,19 @@ Open the **Update** tab inside Clash of Clanker and click **Update Now** (or **F
    Double-click **`ADBcoc_bot.ahk`** to run from source, or **`ADBcoc_bot_click_visualizer.ahk`** (with main bot closed) to inspect/test live taps and OCR regions.
 3. **Build binaries:**
    ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build_release.ps1 -Version "3.0.13"
+   powershell -NoProfile -ExecutionPolicy Bypass -File packaging/build_release.ps1 -Version "3.0.14"
    powershell -NoProfile -File packaging/test_standalone.ps1
    ```
 
    Copy only **`dist\ClashOfClanker.exe`** to the target PC. The build also produces the compatibility package for the web installer. Add `-DownloadAdb` to the build command if the Android platform tools are missing.
 
 Licensed under [GNU GPL v3](../LICENSE). Automated play violates Supercell’s Terms of Service and carries account suspension/ban risk; use at your own risk.
+
+### Startup and calibration
+
+Start opens Clash and waits for a game screen before checking saved coordinates. Completed calibrations are shared by copies running under the same Windows account, emulator provider and ADB serial. They live in %LOCALAPPDATA%\ClashOfClanker\calibrations and have no time limit. A completed local calibration is imported on first use. Farming preferences stay in the local config.ini.
+
+The bot scales the saved playable area to the current Android frame. Resizing the desktop window alone does not require calibration. If you change the aspect ratio or the game moves its buttons, check the tap positions and run calibration again if necessary.
 
 ### Building and wall selection
 

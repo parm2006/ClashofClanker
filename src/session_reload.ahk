@@ -238,7 +238,7 @@ class InactivityRecovery {
         return delays[idx]
     }
 
-    static HandleFailure(context, errMessage) {
+    static HandleFailure(context, errMessage, canProbe := true) {
         if BotRunGuard.Cancelled || !this.SessionActive
             return false
         if this.IsAutoStopDue() {
@@ -254,11 +254,14 @@ class InactivityRecovery {
         if this.PendingRestart
             return true
         this.RetryCount += 1
-        LogMessage(context " interrupted (" errMessage "). Emulator is still open; checking reload screen (attempt " this.RetryCount ").")
         reloaded := false
-        try reloaded := this.Probe(true)
-        catch as probeError
-            LogMessage("Reconnect check unavailable: " probeError.Message)
+        ; The reload probe uses viewport coordinates. It cannot run on a splash screen.
+        if canProbe {
+            LogMessage(context " interrupted (" errMessage "). Emulator is still open. Checking reload screen (attempt " this.RetryCount ").")
+            try reloaded := this.Probe(true)
+            catch as probeError
+                LogMessage("Reconnect check unavailable: " probeError.Message)
+        }
         if reloaded {
             if BotRunGuard.Cancelled || !this.SessionActive
                 return false

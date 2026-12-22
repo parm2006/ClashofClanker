@@ -22,6 +22,8 @@ Persistent(true)
 #include "src/bot_runtime.ahk"
 #include "src/session_reload.ahk"
 #include "src/emulator_session.ahk"
+#include "src/calibration_profiles.ahk"
+#include "src/clash_startup.ahk"
 #include "src/main_battle.ahk"
 #include "src/star_bonus_claim.ahk"
 #include "src/upgrade_settings.ahk"
@@ -1315,7 +1317,7 @@ RunADBPinchAt(centerClientX, centerClientY, intendedDelayMs := 0) {
 ; ==============================================================================
 ; CONFIGURATION LOADING AND SAVING
 ; ==============================================================================
-LoadConfig() {
+LoadConfig(calibrationFile := "config.ini") {
     global DrawerCloseBtnX, DrawerCloseBtnY
     global DrawerTabBuilderX, DrawerTabLabX, DrawerTabPetX, DrawerTabY
     global TargetWindowTitle, ButtonDelta, DeployDelta, TransitionDelay, BattleLoadDelay
@@ -1370,17 +1372,17 @@ LoadConfig() {
     EnableWallUpgrade := IniRead("config.ini", "Farming", "EnableWallUpgrade", "1") == "1"
     BlueStacksSerial := IniRead("config.ini", "ADB", "BlueStacksSerial", "127.0.0.1:5555")
     HabumiSerial := IniRead("config.ini", "ADB", "HabumiSerial", "127.0.0.1:15555")
-    ADBMainCalibrationVersion := SafeInteger(IniRead("config.ini", "ADB", "MainCalibrationVersion", ""), 0)
-    ADBBBCalibrationVersion := SafeInteger(IniRead("config.ini", "ADB", "BBCalibrationVersion", ""), 0)
-    ADBViewportLeft := SafeInteger(IniRead("config.ini", "ADBViewport", "Left", ""), 0)
-    ADBViewportTop := SafeInteger(IniRead("config.ini", "ADBViewport", "Top", ""), 0)
-    ADBViewportRight := SafeInteger(IniRead("config.ini", "ADBViewport", "Right", ""), -1)
-    ADBViewportBottom := SafeInteger(IniRead("config.ini", "ADBViewport", "Bottom", ""), -1)
-    ADBViewportClientWidth := SafeInteger(IniRead("config.ini", "ADBViewport", "ClientWidth", ""), 0)
-    ADBViewportClientHeight := SafeInteger(IniRead("config.ini", "ADBViewport", "ClientHeight", ""), 0)
-    ADBViewportProvider := IniRead("config.ini", "ADBViewport", "Provider", "")
-    ADBViewportSerial := IniRead("config.ini", "ADBViewport", "Serial", "")
-    ADBViewportVersion := SafeInteger(IniRead("config.ini", "ADBViewport", "Version", ""), 0)
+    ADBMainCalibrationVersion := SafeInteger(IniRead(calibrationFile, "ADB", "MainCalibrationVersion", ""), 0)
+    ADBBBCalibrationVersion := SafeInteger(IniRead(calibrationFile, "ADB", "BBCalibrationVersion", ""), 0)
+    ADBViewportLeft := SafeInteger(IniRead(calibrationFile, "ADBViewport", "Left", ""), 0)
+    ADBViewportTop := SafeInteger(IniRead(calibrationFile, "ADBViewport", "Top", ""), 0)
+    ADBViewportRight := SafeInteger(IniRead(calibrationFile, "ADBViewport", "Right", ""), -1)
+    ADBViewportBottom := SafeInteger(IniRead(calibrationFile, "ADBViewport", "Bottom", ""), -1)
+    ADBViewportClientWidth := SafeInteger(IniRead(calibrationFile, "ADBViewport", "ClientWidth", ""), 0)
+    ADBViewportClientHeight := SafeInteger(IniRead(calibrationFile, "ADBViewport", "ClientHeight", ""), 0)
+    ADBViewportProvider := IniRead(calibrationFile, "ADBViewport", "Provider", "")
+    ADBViewportSerial := IniRead(calibrationFile, "ADBViewport", "Serial", "")
+    ADBViewportVersion := SafeInteger(IniRead(calibrationFile, "ADBViewport", "Version", ""), 0)
     defaultClearTapX := Round(
         ADBViewportLeft + (ADBViewportRight - ADBViewportLeft - 1) * 0.31
     )
@@ -1404,95 +1406,95 @@ LoadConfig() {
     Troop1Count := SafeInteger(IniRead("config.ini", "Farming", "Troop1Count", ""), 14)
     Troop2Count := SafeInteger(IniRead("config.ini", "Farming", "Troop2Count", ""), 14)
     Troop3Count := SafeInteger(IniRead("config.ini", "Farming", "Troop3Count", ""), 14)
-    AttackBtnX := SafeInteger(IniRead("config.ini", "Coordinates", "AttackBtnX", ""), 65)
-    AttackBtnY := SafeInteger(IniRead("config.ini", "Coordinates", "AttackBtnY", ""), 740)
-    FindMatchBtnX := SafeInteger(IniRead("config.ini", "Coordinates", "FindMatchBtnX", ""), 165)
-    FindMatchBtnY := SafeInteger(IniRead("config.ini", "Coordinates", "FindMatchBtnY", ""), 545)
-    AttackStartBtnX := SafeInteger(IniRead("config.ini", "Coordinates", "AttackStartBtnX", ""), 1085)
-    AttackStartBtnY := SafeInteger(IniRead("config.ini", "Coordinates", "AttackStartBtnY", ""), 655)
-    ReturnHomeClickX := SafeInteger(IniRead("config.ini", "Coordinates", "ReturnHomeClickX", ""), 83)
-    ReturnHomeClickY := SafeInteger(IniRead("config.ini", "Coordinates", "ReturnHomeClickY", ""), 612)
-    ReturnHomeColor := SafeInteger(IniRead("config.ini", "Coordinates", "ReturnHomeColor", ""), 0xFFFFFF)
-    ReturnHomeTolerance := SafeInteger(IniRead("config.ini", "Coordinates", "ReturnHomeTolerance", ""), 35)
-    StarBonusClaimX := SafeInteger(IniRead("config.ini", "Coordinates", "StarBonusClaimX", ""), 0)
-    StarBonusClaimY := SafeInteger(IniRead("config.ini", "Coordinates", "StarBonusClaimY", ""), 0)
-    StarBonusClaimDisplayW := SafeInteger(IniRead("config.ini", "Coordinates", "StarBonusClaimDisplayW", ""), 0)
-    StarBonusClaimDisplayH := SafeInteger(IniRead("config.ini", "Coordinates", "StarBonusClaimDisplayH", ""), 0)
-    BBAttackBtnX := SafeInteger(IniRead("config.ini", "Coordinates", "BBAttackBtnX", ""), 100)
-    BBAttackBtnY := SafeInteger(IniRead("config.ini", "Coordinates", "BBAttackBtnY", ""), 970)
-    BBFindMatchBtnX := SafeInteger(IniRead("config.ini", "Coordinates", "BBFindMatchBtnX", ""), 250)
-    BBFindMatchBtnY := SafeInteger(IniRead("config.ini", "Coordinates", "BBFindMatchBtnY", ""), 750)
-    BBStar1X := SafeInteger(IniRead("config.ini", "Coordinates", "BBStar1X", ""), 960)
-    BBStar1Y := SafeInteger(IniRead("config.ini", "Coordinates", "BBStar1Y", ""), 540)
-    BBStar2X := SafeInteger(IniRead("config.ini", "Coordinates", "BBStar2X", ""), 960)
-    BBStar2Y := SafeInteger(IniRead("config.ini", "Coordinates", "BBStar2Y", ""), 540)
-    BBStar3X := SafeInteger(IniRead("config.ini", "Coordinates", "BBStar3X", ""), 960)
-    BBStar3Y := SafeInteger(IniRead("config.ini", "Coordinates", "BBStar3Y", ""), 540)
-    MVLogoX := SafeInteger(IniRead("config.ini", "Coordinates", "MVLogoX", ""), 100)
-    MVLogoY := SafeInteger(IniRead("config.ini", "Coordinates", "MVLogoY", ""), 700)
+    AttackBtnX := SafeInteger(IniRead(calibrationFile, "Coordinates", "AttackBtnX", ""), 65)
+    AttackBtnY := SafeInteger(IniRead(calibrationFile, "Coordinates", "AttackBtnY", ""), 740)
+    FindMatchBtnX := SafeInteger(IniRead(calibrationFile, "Coordinates", "FindMatchBtnX", ""), 165)
+    FindMatchBtnY := SafeInteger(IniRead(calibrationFile, "Coordinates", "FindMatchBtnY", ""), 545)
+    AttackStartBtnX := SafeInteger(IniRead(calibrationFile, "Coordinates", "AttackStartBtnX", ""), 1085)
+    AttackStartBtnY := SafeInteger(IniRead(calibrationFile, "Coordinates", "AttackStartBtnY", ""), 655)
+    ReturnHomeClickX := SafeInteger(IniRead(calibrationFile, "Coordinates", "ReturnHomeClickX", ""), 83)
+    ReturnHomeClickY := SafeInteger(IniRead(calibrationFile, "Coordinates", "ReturnHomeClickY", ""), 612)
+    ReturnHomeColor := SafeInteger(IniRead(calibrationFile, "Coordinates", "ReturnHomeColor", ""), 0xFFFFFF)
+    ReturnHomeTolerance := SafeInteger(IniRead(calibrationFile, "Coordinates", "ReturnHomeTolerance", ""), 35)
+    StarBonusClaimX := SafeInteger(IniRead(calibrationFile, "Coordinates", "StarBonusClaimX", ""), 0)
+    StarBonusClaimY := SafeInteger(IniRead(calibrationFile, "Coordinates", "StarBonusClaimY", ""), 0)
+    StarBonusClaimDisplayW := SafeInteger(IniRead(calibrationFile, "Coordinates", "StarBonusClaimDisplayW", ""), 0)
+    StarBonusClaimDisplayH := SafeInteger(IniRead(calibrationFile, "Coordinates", "StarBonusClaimDisplayH", ""), 0)
+    BBAttackBtnX := SafeInteger(IniRead(calibrationFile, "Coordinates", "BBAttackBtnX", ""), 100)
+    BBAttackBtnY := SafeInteger(IniRead(calibrationFile, "Coordinates", "BBAttackBtnY", ""), 970)
+    BBFindMatchBtnX := SafeInteger(IniRead(calibrationFile, "Coordinates", "BBFindMatchBtnX", ""), 250)
+    BBFindMatchBtnY := SafeInteger(IniRead(calibrationFile, "Coordinates", "BBFindMatchBtnY", ""), 750)
+    BBStar1X := SafeInteger(IniRead(calibrationFile, "Coordinates", "BBStar1X", ""), 960)
+    BBStar1Y := SafeInteger(IniRead(calibrationFile, "Coordinates", "BBStar1Y", ""), 540)
+    BBStar2X := SafeInteger(IniRead(calibrationFile, "Coordinates", "BBStar2X", ""), 960)
+    BBStar2Y := SafeInteger(IniRead(calibrationFile, "Coordinates", "BBStar2Y", ""), 540)
+    BBStar3X := SafeInteger(IniRead(calibrationFile, "Coordinates", "BBStar3X", ""), 960)
+    BBStar3Y := SafeInteger(IniRead(calibrationFile, "Coordinates", "BBStar3Y", ""), 540)
+    MVLogoX := SafeInteger(IniRead(calibrationFile, "Coordinates", "MVLogoX", ""), 100)
+    MVLogoY := SafeInteger(IniRead(calibrationFile, "Coordinates", "MVLogoY", ""), 700)
     WarLogoX := MVLogoX
     WarLogoY := MVLogoY
-    WarLogoColor := SafeInteger(IniRead("config.ini", "Coordinates", "MVLogoColor", ""), 0x000000)
-    BuilderFaceX := SafeInteger(IniRead("config.ini", "Coordinates", "BuilderFaceX", ""), 1180)
-    BuilderFaceY := SafeInteger(IniRead("config.ini", "Coordinates", "BuilderFaceY", ""), 642)
-    BuilderMenuBottomX := SafeInteger(IniRead("config.ini", "Coordinates", "BuilderMenuBottomX", ""), 1205)
-    BuilderMenuBottomY := SafeInteger(IniRead("config.ini", "Coordinates", "BuilderMenuBottomY", ""), 730)
-    DrawerCloseBtnX := SafeInteger(IniRead("config.ini", "Coordinates", "DrawerCloseBtnX", ""), 1240)
-    DrawerCloseBtnY := SafeInteger(IniRead("config.ini", "Coordinates", "DrawerCloseBtnY", ""), 38)
-    DrawerTabBuilderX := SafeInteger(IniRead("config.ini", "Coordinates", "DrawerTabBuilderX", ""), 905)
-    DrawerTabLabX := SafeInteger(IniRead("config.ini", "Coordinates", "DrawerTabLabX", ""), 1010)
-    DrawerTabPetX := SafeInteger(IniRead("config.ini", "Coordinates", "DrawerTabPetX", ""), 1220)
-    DrawerTabY := SafeInteger(IniRead("config.ini", "Coordinates", "DrawerTabY", ""), 750)
-    LabFaceX := SafeInteger(IniRead("config.ini", "Coordinates", "LabFaceX", ""), 1245)
-    LabFaceY := SafeInteger(IniRead("config.ini", "Coordinates", "LabFaceY", ""), 642)
-    UpgradeConfirmX := SafeInteger(IniRead("config.ini", "Coordinates", "UpgradeConfirmX", ""), 816)
-    UpgradeConfirmY := SafeInteger(IniRead("config.ini", "Coordinates", "UpgradeConfirmY", ""), 711)
-    DarkElixirBarThreshX := SafeInteger(IniRead("config.ini", "Coordinates", "DarkElixirBarThreshX", ""), 1170)
-    DarkElixirBarThreshY := SafeInteger(IniRead("config.ini", "Coordinates", "DarkElixirBarThreshY", ""), 155)
-    GoldBarThreshX := SafeInteger(IniRead("config.ini", "Coordinates", "GoldBarThreshX", ""), 1170)
-    GoldBarThreshY := SafeInteger(IniRead("config.ini", "Coordinates", "GoldBarThreshY", ""), 42)
-    ElixirBarThreshX := SafeInteger(IniRead("config.ini", "Coordinates", "ElixirBarThreshX", ""), 1170)
-    ElixirBarThreshY := SafeInteger(IniRead("config.ini", "Coordinates", "ElixirBarThreshY", ""), 98)
-    GoldAreaX := SafeInteger(IniRead("config.ini", "Coordinates", "GoldAreaX", ""), 45)
-    GoldAreaY := SafeInteger(IniRead("config.ini", "Coordinates", "GoldAreaY", ""), 105)
-    GoldAreaW := SafeInteger(IniRead("config.ini", "Coordinates", "GoldAreaW", ""), 161)
-    GoldAreaH := SafeInteger(IniRead("config.ini", "Coordinates", "GoldAreaH", ""), 59)
-    ElixirAreaX := SafeInteger(IniRead("config.ini", "Coordinates", "ElixirAreaX", ""), 45)
-    ElixirAreaY := SafeInteger(IniRead("config.ini", "Coordinates", "ElixirAreaY", ""), 145)
-    ElixirAreaW := SafeInteger(IniRead("config.ini", "Coordinates", "ElixirAreaW", ""), 161)
-    ElixirAreaH := SafeInteger(IniRead("config.ini", "Coordinates", "ElixirAreaH", ""), 59)
-    GoldIconX := SafeInteger(IniRead("config.ini", "Coordinates", "GoldIconX", ""), 45)
-    GoldIconY := SafeInteger(IniRead("config.ini", "Coordinates", "GoldIconY", ""), 105)
-    ElixirIconX := SafeInteger(IniRead("config.ini", "Coordinates", "ElixirIconX", ""), 45)
-    ElixirIconY := SafeInteger(IniRead("config.ini", "Coordinates", "ElixirIconY", ""), 145)
-    LootCropOffsetX := SafeInteger(IniRead("config.ini", "Settings", "LootCropOffsetX", ""), 10)
-    LootCropOffsetY := SafeInteger(IniRead("config.ini", "Settings", "LootCropOffsetY", ""), -27)
-    LootCropW := SafeInteger(IniRead("config.ini", "Settings", "LootCropW", ""), 161)
-    LootCropH := SafeInteger(IniRead("config.ini", "Settings", "LootCropH", ""), 59)
-    NextMatchBtnX := Integer(IniRead("config.ini", "Coordinates", "NextMatchBtnX", 1160))
-    NextMatchBtnY := Integer(IniRead("config.ini", "Coordinates", "NextMatchBtnY", 745))
-    UpgradeMoreBtnX := Integer(IniRead("config.ini", "Coordinates", "UpgradeMoreBtnX", 512))
-    UpgradeMoreBtnY := Integer(IniRead("config.ini", "Coordinates", "UpgradeMoreBtnY", 650))
-    AddWall1X := Integer(IniRead("config.ini", "Coordinates", "AddWall1X", 410))
-    AddWall1Y := Integer(IniRead("config.ini", "Coordinates", "AddWall1Y", 650))
-    RemoveWallX := Integer(IniRead("config.ini", "Coordinates", "RemoveWallX", 417))
-    RemoveWallY := Integer(IniRead("config.ini", "Coordinates", "RemoveWallY", 650))
-    GoldUpgradeX := Integer(IniRead("config.ini", "Coordinates", "GoldUpgradeX", 500))
-    GoldUpgradeY := Integer(IniRead("config.ini", "Coordinates", "GoldUpgradeY", 650))
-    ElixirUpgradeX := Integer(IniRead("config.ini", "Coordinates", "ElixirUpgradeX", 590))
-    ElixirUpgradeY := Integer(IniRead("config.ini", "Coordinates", "ElixirUpgradeY", 650))
-    CloudPt1X := Integer(IniRead("config.ini", "Coordinates", "CloudPt1X", 500))
-    CloudPt1Y := Integer(IniRead("config.ini", "Coordinates", "CloudPt1Y", 300))
-    CloudPt2X := Integer(IniRead("config.ini", "Coordinates", "CloudPt2X", 1420))
-    CloudPt2Y := Integer(IniRead("config.ini", "Coordinates", "CloudPt2Y", 300))
-    CloudPt3X := Integer(IniRead("config.ini", "Coordinates", "CloudPt3X", 500))
-    CloudPt3Y := Integer(IniRead("config.ini", "Coordinates", "CloudPt3Y", 780))
-    CloudPt4X := Integer(IniRead("config.ini", "Coordinates", "CloudPt4X", 1420))
-    CloudPt4Y := Integer(IniRead("config.ini", "Coordinates", "CloudPt4Y", 780))
-    CloudGreyTolerance := Integer(IniRead("config.ini", "Coordinates", "CloudGreyTolerance", 15))
+    WarLogoColor := SafeInteger(IniRead(calibrationFile, "Coordinates", "MVLogoColor", ""), 0x000000)
+    BuilderFaceX := SafeInteger(IniRead(calibrationFile, "Coordinates", "BuilderFaceX", ""), 1180)
+    BuilderFaceY := SafeInteger(IniRead(calibrationFile, "Coordinates", "BuilderFaceY", ""), 642)
+    BuilderMenuBottomX := SafeInteger(IniRead(calibrationFile, "Coordinates", "BuilderMenuBottomX", ""), 1205)
+    BuilderMenuBottomY := SafeInteger(IniRead(calibrationFile, "Coordinates", "BuilderMenuBottomY", ""), 730)
+    DrawerCloseBtnX := SafeInteger(IniRead(calibrationFile, "Coordinates", "DrawerCloseBtnX", ""), 1240)
+    DrawerCloseBtnY := SafeInteger(IniRead(calibrationFile, "Coordinates", "DrawerCloseBtnY", ""), 38)
+    DrawerTabBuilderX := SafeInteger(IniRead(calibrationFile, "Coordinates", "DrawerTabBuilderX", ""), 905)
+    DrawerTabLabX := SafeInteger(IniRead(calibrationFile, "Coordinates", "DrawerTabLabX", ""), 1010)
+    DrawerTabPetX := SafeInteger(IniRead(calibrationFile, "Coordinates", "DrawerTabPetX", ""), 1220)
+    DrawerTabY := SafeInteger(IniRead(calibrationFile, "Coordinates", "DrawerTabY", ""), 750)
+    LabFaceX := SafeInteger(IniRead(calibrationFile, "Coordinates", "LabFaceX", ""), 1245)
+    LabFaceY := SafeInteger(IniRead(calibrationFile, "Coordinates", "LabFaceY", ""), 642)
+    UpgradeConfirmX := SafeInteger(IniRead(calibrationFile, "Coordinates", "UpgradeConfirmX", ""), 816)
+    UpgradeConfirmY := SafeInteger(IniRead(calibrationFile, "Coordinates", "UpgradeConfirmY", ""), 711)
+    DarkElixirBarThreshX := SafeInteger(IniRead(calibrationFile, "Coordinates", "DarkElixirBarThreshX", ""), 1170)
+    DarkElixirBarThreshY := SafeInteger(IniRead(calibrationFile, "Coordinates", "DarkElixirBarThreshY", ""), 155)
+    GoldBarThreshX := SafeInteger(IniRead(calibrationFile, "Coordinates", "GoldBarThreshX", ""), 1170)
+    GoldBarThreshY := SafeInteger(IniRead(calibrationFile, "Coordinates", "GoldBarThreshY", ""), 42)
+    ElixirBarThreshX := SafeInteger(IniRead(calibrationFile, "Coordinates", "ElixirBarThreshX", ""), 1170)
+    ElixirBarThreshY := SafeInteger(IniRead(calibrationFile, "Coordinates", "ElixirBarThreshY", ""), 98)
+    GoldAreaX := SafeInteger(IniRead(calibrationFile, "Coordinates", "GoldAreaX", ""), 45)
+    GoldAreaY := SafeInteger(IniRead(calibrationFile, "Coordinates", "GoldAreaY", ""), 105)
+    GoldAreaW := SafeInteger(IniRead(calibrationFile, "Coordinates", "GoldAreaW", ""), 161)
+    GoldAreaH := SafeInteger(IniRead(calibrationFile, "Coordinates", "GoldAreaH", ""), 59)
+    ElixirAreaX := SafeInteger(IniRead(calibrationFile, "Coordinates", "ElixirAreaX", ""), 45)
+    ElixirAreaY := SafeInteger(IniRead(calibrationFile, "Coordinates", "ElixirAreaY", ""), 145)
+    ElixirAreaW := SafeInteger(IniRead(calibrationFile, "Coordinates", "ElixirAreaW", ""), 161)
+    ElixirAreaH := SafeInteger(IniRead(calibrationFile, "Coordinates", "ElixirAreaH", ""), 59)
+    GoldIconX := SafeInteger(IniRead(calibrationFile, "Coordinates", "GoldIconX", ""), 45)
+    GoldIconY := SafeInteger(IniRead(calibrationFile, "Coordinates", "GoldIconY", ""), 105)
+    ElixirIconX := SafeInteger(IniRead(calibrationFile, "Coordinates", "ElixirIconX", ""), 45)
+    ElixirIconY := SafeInteger(IniRead(calibrationFile, "Coordinates", "ElixirIconY", ""), 145)
+    LootCropOffsetX := SafeInteger(IniRead(calibrationFile, "Settings", "LootCropOffsetX", ""), 10)
+    LootCropOffsetY := SafeInteger(IniRead(calibrationFile, "Settings", "LootCropOffsetY", ""), -27)
+    LootCropW := SafeInteger(IniRead(calibrationFile, "Settings", "LootCropW", ""), 161)
+    LootCropH := SafeInteger(IniRead(calibrationFile, "Settings", "LootCropH", ""), 59)
+    NextMatchBtnX := Integer(IniRead(calibrationFile, "Coordinates", "NextMatchBtnX", 1160))
+    NextMatchBtnY := Integer(IniRead(calibrationFile, "Coordinates", "NextMatchBtnY", 745))
+    UpgradeMoreBtnX := Integer(IniRead(calibrationFile, "Coordinates", "UpgradeMoreBtnX", 512))
+    UpgradeMoreBtnY := Integer(IniRead(calibrationFile, "Coordinates", "UpgradeMoreBtnY", 650))
+    AddWall1X := Integer(IniRead(calibrationFile, "Coordinates", "AddWall1X", 410))
+    AddWall1Y := Integer(IniRead(calibrationFile, "Coordinates", "AddWall1Y", 650))
+    RemoveWallX := Integer(IniRead(calibrationFile, "Coordinates", "RemoveWallX", 417))
+    RemoveWallY := Integer(IniRead(calibrationFile, "Coordinates", "RemoveWallY", 650))
+    GoldUpgradeX := Integer(IniRead(calibrationFile, "Coordinates", "GoldUpgradeX", 500))
+    GoldUpgradeY := Integer(IniRead(calibrationFile, "Coordinates", "GoldUpgradeY", 650))
+    ElixirUpgradeX := Integer(IniRead(calibrationFile, "Coordinates", "ElixirUpgradeX", 590))
+    ElixirUpgradeY := Integer(IniRead(calibrationFile, "Coordinates", "ElixirUpgradeY", 650))
+    CloudPt1X := Integer(IniRead(calibrationFile, "Coordinates", "CloudPt1X", 500))
+    CloudPt1Y := Integer(IniRead(calibrationFile, "Coordinates", "CloudPt1Y", 300))
+    CloudPt2X := Integer(IniRead(calibrationFile, "Coordinates", "CloudPt2X", 1420))
+    CloudPt2Y := Integer(IniRead(calibrationFile, "Coordinates", "CloudPt2Y", 300))
+    CloudPt3X := Integer(IniRead(calibrationFile, "Coordinates", "CloudPt3X", 500))
+    CloudPt3Y := Integer(IniRead(calibrationFile, "Coordinates", "CloudPt3Y", 780))
+    CloudPt4X := Integer(IniRead(calibrationFile, "Coordinates", "CloudPt4X", 1420))
+    CloudPt4Y := Integer(IniRead(calibrationFile, "Coordinates", "CloudPt4Y", 780))
+    CloudGreyTolerance := Integer(IniRead(calibrationFile, "Coordinates", "CloudGreyTolerance", 15))
     ; Load dynamic resource collectors list
     CollectorCoords := []
-    collectorStr := IniRead("config.ini", "Coordinates", "CollectorCoords", "")
+    collectorStr := IniRead(calibrationFile, "Coordinates", "CollectorCoords", "")
     if (collectorStr != "") {
         pairs := StrSplit(collectorStr, ";")
         for pair in pairs {
@@ -1504,44 +1506,44 @@ LoadConfig() {
             }
         }
     }
-    Side1StartX := Integer(IniRead("config.ini", "Coordinates", "Side1StartX", 1750))
-    Side1StartY := Integer(IniRead("config.ini", "Coordinates", "Side1StartY", 520))
-    Side1EndX := Integer(IniRead("config.ini", "Coordinates", "Side1EndX", 1400))
-    Side1EndY := Integer(IniRead("config.ini", "Coordinates", "Side1EndY", 800))
-    Side2StartX := Integer(IniRead("config.ini", "Coordinates", "Side2StartX", 150))
-    Side2StartY := Integer(IniRead("config.ini", "Coordinates", "Side2StartY", 510))
-    Side2EndX := Integer(IniRead("config.ini", "Coordinates", "Side2EndX", 600))
-    Side2EndY := Integer(IniRead("config.ini", "Coordinates", "Side2EndY", 850))
-    Side3StartX := Integer(IniRead("config.ini", "Coordinates", "Side3StartX", 150))
-    Side3StartY := Integer(IniRead("config.ini", "Coordinates", "Side3StartY", 510))
-    Side3EndX := Integer(IniRead("config.ini", "Coordinates", "Side3EndX", 507))
-    Side3EndY := Integer(IniRead("config.ini", "Coordinates", "Side3EndY", 230))
-    Side4StartX := Integer(IniRead("config.ini", "Coordinates", "Side4StartX", 1131))
-    Side4StartY := Integer(IniRead("config.ini", "Coordinates", "Side4StartY", 40))
-    Side4EndX := Integer(IniRead("config.ini", "Coordinates", "Side4EndX", 1506))
-    Side4EndY := Integer(IniRead("config.ini", "Coordinates", "Side4EndY", 312))
+    Side1StartX := Integer(IniRead(calibrationFile, "Coordinates", "Side1StartX", 1750))
+    Side1StartY := Integer(IniRead(calibrationFile, "Coordinates", "Side1StartY", 520))
+    Side1EndX := Integer(IniRead(calibrationFile, "Coordinates", "Side1EndX", 1400))
+    Side1EndY := Integer(IniRead(calibrationFile, "Coordinates", "Side1EndY", 800))
+    Side2StartX := Integer(IniRead(calibrationFile, "Coordinates", "Side2StartX", 150))
+    Side2StartY := Integer(IniRead(calibrationFile, "Coordinates", "Side2StartY", 510))
+    Side2EndX := Integer(IniRead(calibrationFile, "Coordinates", "Side2EndX", 600))
+    Side2EndY := Integer(IniRead(calibrationFile, "Coordinates", "Side2EndY", 850))
+    Side3StartX := Integer(IniRead(calibrationFile, "Coordinates", "Side3StartX", 150))
+    Side3StartY := Integer(IniRead(calibrationFile, "Coordinates", "Side3StartY", 510))
+    Side3EndX := Integer(IniRead(calibrationFile, "Coordinates", "Side3EndX", 507))
+    Side3EndY := Integer(IniRead(calibrationFile, "Coordinates", "Side3EndY", 230))
+    Side4StartX := Integer(IniRead(calibrationFile, "Coordinates", "Side4StartX", 1131))
+    Side4StartY := Integer(IniRead(calibrationFile, "Coordinates", "Side4StartY", 40))
+    Side4EndX := Integer(IniRead(calibrationFile, "Coordinates", "Side4EndX", 1506))
+    Side4EndY := Integer(IniRead(calibrationFile, "Coordinates", "Side4EndY", 312))
     Sides := [
         {startX: Side1StartX, startY: Side1StartY, endX: Side1EndX, endY: Side1EndY},
         {startX: Side2StartX, startY: Side2StartY, endX: Side2EndX, endY: Side2EndY},
         {startX: Side3StartX, startY: Side3StartY, endX: Side3EndX, endY: Side3EndY},
         {startX: Side4StartX, startY: Side4StartY, endX: Side4EndX, endY: Side4EndY}
     ]
-    BBSide1StartX := Integer(IniRead("config.ini", "Coordinates", "BBSide1StartX", 1750))
-    BBSide1StartY := Integer(IniRead("config.ini", "Coordinates", "BBSide1StartY", 520))
-    BBSide1EndX := Integer(IniRead("config.ini", "Coordinates", "BBSide1EndX", 1400))
-    BBSide1EndY := Integer(IniRead("config.ini", "Coordinates", "BBSide1EndY", 800))
-    BBSide2StartX := Integer(IniRead("config.ini", "Coordinates", "BBSide2StartX", 150))
-    BBSide2StartY := Integer(IniRead("config.ini", "Coordinates", "BBSide2StartY", 510))
-    BBSide2EndX := Integer(IniRead("config.ini", "Coordinates", "BBSide2EndX", 600))
-    BBSide2EndY := Integer(IniRead("config.ini", "Coordinates", "BBSide2EndY", 850))
-    BBSide3StartX := Integer(IniRead("config.ini", "Coordinates", "BBSide3StartX", 150))
-    BBSide3StartY := Integer(IniRead("config.ini", "Coordinates", "BBSide3StartY", 510))
-    BBSide3EndX := Integer(IniRead("config.ini", "Coordinates", "BBSide3EndX", 507))
-    BBSide3EndY := Integer(IniRead("config.ini", "Coordinates", "BBSide3EndY", 230))
-    BBSide4StartX := Integer(IniRead("config.ini", "Coordinates", "BBSide4StartX", 1131))
-    BBSide4StartY := Integer(IniRead("config.ini", "Coordinates", "BBSide4StartY", 40))
-    BBSide4EndX := Integer(IniRead("config.ini", "Coordinates", "BBSide4EndX", 1506))
-    BBSide4EndY := Integer(IniRead("config.ini", "Coordinates", "BBSide4EndY", 312))
+    BBSide1StartX := Integer(IniRead(calibrationFile, "Coordinates", "BBSide1StartX", 1750))
+    BBSide1StartY := Integer(IniRead(calibrationFile, "Coordinates", "BBSide1StartY", 520))
+    BBSide1EndX := Integer(IniRead(calibrationFile, "Coordinates", "BBSide1EndX", 1400))
+    BBSide1EndY := Integer(IniRead(calibrationFile, "Coordinates", "BBSide1EndY", 800))
+    BBSide2StartX := Integer(IniRead(calibrationFile, "Coordinates", "BBSide2StartX", 150))
+    BBSide2StartY := Integer(IniRead(calibrationFile, "Coordinates", "BBSide2StartY", 510))
+    BBSide2EndX := Integer(IniRead(calibrationFile, "Coordinates", "BBSide2EndX", 600))
+    BBSide2EndY := Integer(IniRead(calibrationFile, "Coordinates", "BBSide2EndY", 850))
+    BBSide3StartX := Integer(IniRead(calibrationFile, "Coordinates", "BBSide3StartX", 150))
+    BBSide3StartY := Integer(IniRead(calibrationFile, "Coordinates", "BBSide3StartY", 510))
+    BBSide3EndX := Integer(IniRead(calibrationFile, "Coordinates", "BBSide3EndX", 507))
+    BBSide3EndY := Integer(IniRead(calibrationFile, "Coordinates", "BBSide3EndY", 230))
+    BBSide4StartX := Integer(IniRead(calibrationFile, "Coordinates", "BBSide4StartX", 1131))
+    BBSide4StartY := Integer(IniRead(calibrationFile, "Coordinates", "BBSide4StartY", 40))
+    BBSide4EndX := Integer(IniRead(calibrationFile, "Coordinates", "BBSide4EndX", 1506))
+    BBSide4EndY := Integer(IniRead(calibrationFile, "Coordinates", "BBSide4EndY", 312))
     BBSides := [
         {startX: BBSide1StartX, startY: BBSide1StartY, endX: BBSide1EndX, endY: BBSide1EndY},
         {startX: BBSide2StartX, startY: BBSide2StartY, endX: BBSide2EndX, endY: BBSide2EndY},
@@ -2674,6 +2676,7 @@ FinishBBCalibration() {
     BBCalibStep := 0
     ADBBBCalibrationVersion := ADB_COORDINATE_VERSION
     SaveConfig()
+    CalibrationProfiles.Save()
     CalibrationText.Value := "Builder Base Calibration complete and saved!"
     LogMessage("Builder Base Calibration finished successfully.")
     ToolTip("Calibration saved!")
@@ -2801,6 +2804,7 @@ FinishCalibration() {
     ToolTip()
     ADBMainCalibrationVersion := ADB_COORDINATE_VERSION
     SaveConfig()
+    CalibrationProfiles.Save()
     if TextCollectorCount {
         TextCollectorCount.Value := String(CollectorCoords.Length)
     }
@@ -3490,6 +3494,8 @@ class LiveADBFlowPrimitives {
                 if (ADBMainCalibrationVersion != ADB_COORDINATE_VERSION)
                     throw Error("Main Village coordinates are missing or stale. Run Main Calibration.")
                 return true
+            case "wait_for_clash":
+                return ClashStartup.Wait(this)
             case "verify_calibration":
                 return this.VerifyCalibration()
             case "start_timer":
@@ -3703,6 +3709,8 @@ class LiveADBFlowPrimitives {
 
     VerifyCalibration() {
         global IsStarting, IsRunning, IsBBRunning
+        if IsStarting
+            CalibrationProfiles.Activate()
         viewportState := ValidateADBViewportRuntime()
         if !viewportState.Ok
             throw Error(viewportState.Message)
@@ -5378,8 +5386,7 @@ UnifiedStart() {
         state := {
             resume: resume,
             timerMs: TimerDurationMs,
-            mainCalibrated: true,
-            builderCalibrated: true
+            gameReady: false
         }
         operations := CreateADBMainFlowSections(LiveADBFlowPrimitives())
         ADBRefactorFlowAPI.RunStartup(operations, state)
@@ -5393,7 +5400,7 @@ UnifiedStart() {
             LogMessage("Startup deferred for scheduled reconnect recovery.")
             return
         }
-        if InactivityRecovery.HandleFailure("Startup", err.Message) {
+        if InactivityRecovery.HandleFailure("Startup", err.Message, IsSet(state) && state.gameReady) {
             LogMessage("Startup interrupted (" err.Message "); automatic recovery scheduled.")
             return
         }
