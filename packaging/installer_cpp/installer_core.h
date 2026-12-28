@@ -74,6 +74,13 @@ bool ValidatePackageArchive(const uint8_t* pkgData,
                             size_t pkgSize,
                             std::wstring& outError);
 
+bool IsManagedAppProcessName(const std::wstring& exeNameOrPath);
+
+bool ReplaceFileWithBytes(const std::wstring& filePath,
+                          const uint8_t* data,
+                          size_t size,
+                          std::wstring& outError);
+
 bool StopRunningAppInDir(const std::wstring& installDir,
                          unsigned long targetPid,
                          std::wstring& outError);

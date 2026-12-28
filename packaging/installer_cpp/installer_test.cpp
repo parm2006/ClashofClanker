@@ -198,6 +198,68 @@ void TestZipPathSafetyAndBoundaryChecks() {
     CHECK(!coc_installer::IsPathInsideDir(
         L"C:\\Apps\\ClashOfClanker",
         L"C:\\Apps\\ClashOfClanker"));
+
+    CHECK(coc_installer::IsManagedAppProcessName(L"ClashOfClanker.exe"));
+    CHECK(coc_installer::IsManagedAppProcessName(L"clashofclanker.exe"));
+    CHECK(coc_installer::IsManagedAppProcessName(L"C:\\Anywhere\\ClashOfClankerVisualizer.exe"));
+    CHECK(!coc_installer::IsManagedAppProcessName(L"ClashOfClankerSetup.exe"));
+    CHECK(!coc_installer::IsManagedAppProcessName(L"notepad.exe"));
+    CHECK(!coc_installer::IsManagedAppProcessName(L"adb.exe"));
+}
+
+void TestReplaceLockedFile() {
+    wchar_t tempRoot[MAX_PATH]{};
+    DWORD len = GetTempPathW(MAX_PATH, tempRoot);
+    CHECK(len > 0 && len < MAX_PATH);
+    if (len == 0) {
+        return;
+    }
+    const std::wstring dir = std::wstring(tempRoot) + L"coc_replace_test_" +
+                             std::to_wstring(GetCurrentProcessId());
+    RemoveTree(dir);
+    std::wstring err;
+    CHECK(coc_installer::EnsureDirectories(dir, err));
+
+    const std::wstring target = Join(dir, L"ClashOfClanker.exe");
+    const std::string oldBytes = "OLD_IMAGE_BYTES";
+    const std::string newBytes = "NEW_UPDATED_BYTES_12345";
+    {
+        HANDLE h = CreateFileW(target.c_str(), GENERIC_WRITE, 0, nullptr,
+                               CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        CHECK(h != INVALID_HANDLE_VALUE);
+        if (h != INVALID_HANDLE_VALUE) {
+            DWORD written = 0;
+            WriteFile(h, oldBytes.data(), static_cast<DWORD>(oldBytes.size()), &written, nullptr);
+            CloseHandle(h);
+        }
+    }
+
+    // Hold the file open with read+delete sharing (simulating a mapped EXE or Defender lock).
+    HANDLE hLock = CreateFileW(target.c_str(), GENERIC_READ,
+                               FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
+                               OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(hLock != INVALID_HANDLE_VALUE);
+
+    const bool replaced = coc_installer::ReplaceFileWithBytes(
+        target, reinterpret_cast<const uint8_t*>(newBytes.data()), newBytes.size(), err);
+    CHECK(replaced);
+    if (hLock != INVALID_HANDLE_VALUE) {
+        CloseHandle(hLock);
+    }
+
+    if (replaced) {
+        HANDLE hRead = CreateFileW(target.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                   OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        CHECK(hRead != INVALID_HANDLE_VALUE);
+        if (hRead != INVALID_HANDLE_VALUE) {
+            char buf[64]{};
+            DWORD readBytes = 0;
+            ReadFile(hRead, buf, sizeof(buf), &readBytes, nullptr);
+            CloseHandle(hRead);
+            CHECK(std::string(buf, readBytes) == newBytes);
+        }
+    }
+    RemoveTree(dir);
 }
 
 void TestAtomicFileWrite() {
@@ -347,6 +409,7 @@ int main(int argc, char** argv) {
     TestNistSha256();
     TestZipPathSafetyAndBoundaryChecks();
     TestAtomicFileWrite();
+    TestReplaceLockedFile();
 
     if (runLive) {
         TestLiveGitHubDownloadAndExtract();

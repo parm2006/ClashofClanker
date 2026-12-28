@@ -291,6 +291,8 @@ UpdaterRunInstall(forceUpdate := false) {
 
     if (IsRunning || IsBBRunning || IsStarting)
         PauseBot()
+    try StopHabumiWatchdog()
+    try InactivityRecovery.Disarm()
 
     UpdateBusy := true
     if IsObject(UpdatePrimaryBtn)
@@ -298,16 +300,19 @@ UpdaterRunInstall(forceUpdate := false) {
     if IsObject(UpdateForceBtn)
         UpdateForceBtn.Enabled := false
     if IsObject(UpdateStatusText)
-        UpdateStatusText.Value := "Starting updater (downloading & verifying)..."
-    UpdaterSetLog("Updater launched: awaiting verified download before closing bot.")
+        UpdateStatusText.Value := "Starting updater (closing bot to update)..."
+    UpdaterSetLog("Updater launched: closing Clash of Clanker so update can replace files.")
     LogMessage("Updater launched: " setupExe)
 
     try {
         local cmd := UpdaterBuildUpdateArgs(setupExe, ProcessExist(), A_ScriptDir, forceUpdate)
+        local tempDir := EnvGet("TEMP")
+        if (tempDir == "")
+            tempDir := A_Temp
         local pid := 0
-        Run(cmd, A_ScriptDir, , &pid)
+        Run(cmd, tempDir, , &pid)
         UpdateInstallPid := pid
-        SetTimer(UpdaterPollInstall, 300)
+        SetTimer(() => ExitApp(), -250)
     } catch as launchErr {
         UpdateBusy := false
         UpdateInstallPid := 0

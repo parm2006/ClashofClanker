@@ -484,6 +484,28 @@ bool EndsWithIgnoreCase(const std::wstring& value, const std::wstring& suffix) {
     return _wcsicmp(value.c_str() + (value.size() - suffix.size()), suffix.c_str()) == 0;
 }
 
+void CleanupStaleTempFilesInDir(const std::wstring& dirPath) {
+    std::wstring pattern = JoinPath(dirPath, L"*");
+    WIN32_FIND_DATAW fd{};
+    HANDLE hFind = FindFirstFileW(pattern.c_str(), &fd);
+    if (hFind == INVALID_HANDLE_VALUE) {
+        return;
+    }
+    do {
+        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+            continue;
+        }
+        std::wstring name(fd.cFileName);
+        if (name.find(L".old.") != std::wstring::npos ||
+            name.find(L".new.") != std::wstring::npos) {
+            std::wstring full = JoinPath(dirPath, name);
+            SetFileAttributesW(full.c_str(), FILE_ATTRIBUTE_NORMAL);
+            DeleteFileW(full.c_str());
+        }
+    } while (FindNextFileW(hFind, &fd));
+    FindClose(hFind);
+}
+
 }  // namespace
 
 bool Utf8ToWide(const std::string& utf8, std::wstring& outWide) {
@@ -1115,111 +1137,278 @@ bool ValidatePackageArchive(const uint8_t* pkgData,
     return true;
 }
 
-bool StopRunningAppInDir(const std::wstring& installDir,
-                         unsigned long targetPid,
-                         std::wstring& outError) {
-    DWORD selfPid = GetCurrentProcessId();
-    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snap == INVALID_HANDLE_VALUE) {
-        outError = L"Failed enumerating running processes: " + FormatWin32Error(GetLastError());
+bool IsManagedAppProcessName(const std::wstring& exeNameOrPath) {
+    if (exeNameOrPath.empty()) {
         return false;
     }
+    size_t sep = exeNameOrPath.find_last_of(L"\\/");
+    std::wstring base = (sep == std::wstring::npos) ? exeNameOrPath : exeNameOrPath.substr(sep + 1);
+    return _wcsicmp(base.c_str(), L"ClashOfClanker.exe") == 0 ||
+           _wcsicmp(base.c_str(), L"ClashOfClankerVisualizer.exe") == 0;
+}
 
-    std::vector<DWORD> pids;
-    std::vector<HANDLE> handles;
-
-    PROCESSENTRY32W pe{};
-    pe.dwSize = sizeof(pe);
-    if (Process32FirstW(snap, &pe)) {
-        do {
-            DWORD pid = pe.th32ProcessID;
-            if (pid == 0 || pid == selfPid) {
-                continue;
-            }
-            HANDLE hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE | PROCESS_TERMINATE,
-                                       FALSE, pid);
-            if (!hProc) {
-                continue;
-            }
-
-            std::wstring imgPath(MAX_PATH * 2, L'\0');
-            DWORD len = static_cast<DWORD>(imgPath.size());
-            bool queried = (QueryFullProcessImageNameW(hProc, 0, &imgPath[0], &len) != FALSE);
-            if (queried) {
-                imgPath.resize(len);
-            } else {
-                imgPath.clear();
-            }
-
-            bool match = false;
-            if (!imgPath.empty() && IsPathInsideDir(imgPath, installDir)) {
-                match = true;
-            } else if (targetPid != 0 && pid == targetPid &&
-                       (imgPath.empty() || EndsWithIgnoreCase(imgPath, L"\\ClashOfClanker.exe"))) {
-                match = true;
-            }
-
-            if (match) {
-                pids.push_back(pid);
-                handles.push_back(hProc);
-            } else {
-                CloseHandle(hProc);
-            }
-        } while (Process32NextW(snap, &pe));
+bool ReplaceFileWithBytes(const std::wstring& filePath,
+                          const uint8_t* data,
+                          size_t size,
+                          std::wstring& outError) {
+    HANDLE hFile = INVALID_HANDLE_VALUE;
+    DWORD lastErr = 0;
+    for (int attempt = 0; attempt < 20; ++attempt) {
+        hFile = CreateFileW(filePath.c_str(),
+                            GENERIC_WRITE,
+                            0,
+                            nullptr,
+                            CREATE_ALWAYS,
+                            FILE_ATTRIBUTE_NORMAL,
+                            nullptr);
+        if (hFile != INVALID_HANDLE_VALUE) {
+            break;
+        }
+        lastErr = GetLastError();
+        if (lastErr != ERROR_SHARING_VIOLATION &&
+            lastErr != ERROR_LOCK_VIOLATION &&
+            lastErr != ERROR_ACCESS_DENIED) {
+            break;
+        }
+        Sleep(200);
     }
-    CloseHandle(snap);
 
-    if (handles.empty()) {
+    if (hFile != INVALID_HANDLE_VALUE) {
+        size_t offset = 0;
+        while (offset < size) {
+            DWORD chunk = static_cast<DWORD>(std::min<size_t>(size - offset, 1u << 20));
+            DWORD written = 0;
+            if (!WriteFile(hFile, data + offset, chunk, &written, nullptr)) {
+                DWORD err = GetLastError();
+                CloseHandle(hFile);
+                outError = L"Failed writing \"" + filePath + L"\": " + FormatWin32Error(err);
+                return false;
+            }
+            if (written == 0) {
+                CloseHandle(hFile);
+                outError = L"WriteFile wrote 0 bytes to \"" + filePath + L"\".";
+                return false;
+            }
+            offset += written;
+        }
+        CloseHandle(hFile);
         return true;
     }
 
-    EnumCloseData enumData{&pids};
-    EnumWindows(EnumCloseWindowsProc, reinterpret_cast<LPARAM>(&enumData));
-
-    auto waitAllExited = [&](DWORD timeoutMs) {
-        DWORD startTick = GetTickCount();
-        for (;;) {
-            bool anyAlive = false;
-            for (HANDLE h : handles) {
-                if (WaitForSingleObject(h, 0) != WAIT_OBJECT_0) {
-                    anyAlive = true;
-                    break;
-                }
-            }
-            if (!anyAlive) {
-                return true;
-            }
-            if (GetTickCount() - startTick >= timeoutMs) {
-                return false;
-            }
-            Sleep(100);
-        }
-    };
-
-    if (!waitAllExited(2500)) {
-        for (HANDLE h : handles) {
-            if (WaitForSingleObject(h, 0) != WAIT_OBJECT_0) {
-                TerminateProcess(h, 0);
-            }
-        }
-        waitAllExited(3000);
-    }
-
-    bool allDead = true;
-    for (HANDLE h : handles) {
-        if (WaitForSingleObject(h, 0) != WAIT_OBJECT_0) {
-            allDead = false;
-        }
-        CloseHandle(h);
-    }
-
-    if (!allDead) {
-        outError = L"Clash of Clanker could not be closed automatically. Close it manually and try again.";
+    if (lastErr != ERROR_SHARING_VIOLATION &&
+        lastErr != ERROR_LOCK_VIOLATION &&
+        lastErr != ERROR_ACCESS_DENIED) {
+        outError = L"Failed to create \"" + filePath + L"\": " + FormatWin32Error(lastErr);
         return false;
     }
 
-    // Allow kernel handle cleanup / Windows Defender transient locks to clear cleanly.
-    Sleep(200);
+    // Fallback for transient Defender scans or mapped EXE locks: stage beside
+    // the target, rename the locked file aside, and move the new file in place.
+    const std::wstring stamp = std::to_wstring(GetCurrentProcessId()) + L"." +
+                               std::to_wstring(GetTickCount());
+    const std::wstring tmpNew = filePath + L".new." + stamp;
+    if (!WriteAllBytes(tmpNew, data, size, outError)) {
+        return false;
+    }
+
+    const std::wstring oldPath = filePath + L".old." + std::to_wstring(GetTickCount());
+    const bool targetExists = (GetFileAttributesW(filePath.c_str()) != INVALID_FILE_ATTRIBUTES);
+    bool movedOld = false;
+    if (targetExists) {
+        if (!MoveFileExW(filePath.c_str(), oldPath.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+            DWORD moveOldErr = GetLastError();
+            DeleteFileW(tmpNew.c_str());
+            outError = L"Cannot replace \"" + filePath +
+                       L"\" (it may still be running or locked). Close Clash of Clanker and try again. (" +
+                       FormatWin32Error(moveOldErr) + L")";
+            return false;
+        }
+        movedOld = true;
+    }
+
+    if (!MoveFileExW(tmpNew.c_str(), filePath.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        DWORD moveNewErr = GetLastError();
+        if (movedOld) {
+            MoveFileExW(oldPath.c_str(), filePath.c_str(), MOVEFILE_REPLACE_EXISTING);
+        }
+        DeleteFileW(tmpNew.c_str());
+        outError = L"Failed moving updated file into \"" + filePath + L"\": " +
+                   FormatWin32Error(moveNewErr);
+        return false;
+    }
+
+    if (movedOld) {
+        if (!DeleteFileW(oldPath.c_str())) {
+            MoveFileExW(oldPath.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+        }
+    }
+    return true;
+}
+
+bool StopRunningAppInDir(const std::wstring& installDir,
+                         unsigned long targetPid,
+                         std::wstring& outError) {
+    struct ProcEntry {
+        DWORD pid;
+        HANDLE handle;
+        bool canTerminate;
+    };
+
+    const DWORD selfPid = GetCurrentProcessId();
+    bool closedAny = false;
+    bool hadPermissionIssue = false;
+
+    for (int pass = 0; pass < 3; ++pass) {
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snap == INVALID_HANDLE_VALUE) {
+            outError = L"Failed enumerating running processes: " + FormatWin32Error(GetLastError());
+            return false;
+        }
+
+        std::vector<DWORD> pids;
+        std::vector<ProcEntry> entries;
+        bool inaccessibleMatch = false;
+
+        PROCESSENTRY32W pe{};
+        pe.dwSize = sizeof(pe);
+        if (Process32FirstW(snap, &pe)) {
+            do {
+                const DWORD pid = pe.th32ProcessID;
+                if (pid == 0 || pid == selfPid) {
+                    continue;
+                }
+                const bool isManagedName = IsManagedAppProcessName(pe.szExeFile);
+                const bool isTargetPid = (targetPid != 0 && pid == targetPid);
+
+                bool canTerminate = true;
+                HANDLE hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE | PROCESS_TERMINATE,
+                                           FALSE, pid);
+                if (!hProc) {
+                    if (isManagedName || isTargetPid) {
+                        canTerminate = false;
+                        hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, pid);
+                    }
+                    if (!hProc) {
+                        if (isManagedName || isTargetPid) {
+                            inaccessibleMatch = true;
+                        }
+                        continue;
+                    }
+                }
+
+                std::wstring imgPath(MAX_PATH * 2, L'\0');
+                DWORD len = static_cast<DWORD>(imgPath.size());
+                const bool queried = (QueryFullProcessImageNameW(hProc, 0, &imgPath[0], &len) != FALSE);
+                if (queried) {
+                    imgPath.resize(len);
+                } else {
+                    imgPath.clear();
+                }
+
+                const bool insideDir = (!imgPath.empty() && IsPathInsideDir(imgPath, installDir));
+                const bool isManagedPath = IsManagedAppProcessName(imgPath);
+                const bool match = isManagedName || isManagedPath || insideDir ||
+                                   (isTargetPid && imgPath.empty());
+
+                if (match) {
+                    if (!canTerminate) {
+                        inaccessibleMatch = true;
+                    }
+                    pids.push_back(pid);
+                    entries.push_back({pid, hProc, canTerminate});
+                } else {
+                    CloseHandle(hProc);
+                }
+            } while (Process32NextW(snap, &pe));
+        }
+        CloseHandle(snap);
+
+        if (entries.empty()) {
+            if (inaccessibleMatch) {
+                hadPermissionIssue = true;
+                if (pass < 2) {
+                    Sleep(250);
+                    continue;
+                }
+                outError = L"A Clash of Clanker instance is still running without permission to close it. "
+                           L"Close it in Task Manager (or run the updater as Administrator) and try again.";
+                return false;
+            }
+            if (closedAny) {
+                Sleep(300);
+            }
+            return true;
+        }
+
+        closedAny = true;
+        EnumCloseData enumData{&pids};
+        EnumWindows(EnumCloseWindowsProc, reinterpret_cast<LPARAM>(&enumData));
+
+        auto waitAllExited = [&](DWORD timeoutMs) {
+            const DWORD startTick = GetTickCount();
+            for (;;) {
+                bool anyAlive = false;
+                for (const ProcEntry& e : entries) {
+                    if (WaitForSingleObject(e.handle, 0) != WAIT_OBJECT_0) {
+                        anyAlive = true;
+                        break;
+                    }
+                }
+                if (!anyAlive) {
+                    return true;
+                }
+                if (GetTickCount() - startTick >= timeoutMs) {
+                    return false;
+                }
+                Sleep(100);
+            }
+        };
+
+        if (!waitAllExited(2500)) {
+            for (const ProcEntry& e : entries) {
+                if (WaitForSingleObject(e.handle, 0) != WAIT_OBJECT_0) {
+                    if (e.canTerminate) {
+                        TerminateProcess(e.handle, 0);
+                    } else {
+                        hadPermissionIssue = true;
+                    }
+                }
+            }
+            waitAllExited(3500);
+        }
+
+        bool anyAlive = false;
+        for (const ProcEntry& e : entries) {
+            if (WaitForSingleObject(e.handle, 0) != WAIT_OBJECT_0) {
+                anyAlive = true;
+                if (!e.canTerminate) {
+                    hadPermissionIssue = true;
+                }
+            }
+            CloseHandle(e.handle);
+        }
+
+        if (inaccessibleMatch) {
+            hadPermissionIssue = true;
+        }
+
+        if (pass < 2) {
+            Sleep(250);
+            continue;
+        }
+
+        if (anyAlive || inaccessibleMatch) {
+            outError = hadPermissionIssue
+                ? L"Clash of Clanker is still running (likely as Administrator) and could not be closed automatically. "
+                  L"Close it in Task Manager or run the updater as Administrator, then try again."
+                : L"Clash of Clanker could not be closed automatically. Close it manually and try again.";
+            return false;
+        }
+    }
+
+    if (closedAny) {
+        Sleep(300);
+    }
     return true;
 }
 
@@ -1239,6 +1428,8 @@ bool ExtractPackageToDir(const uint8_t* pkgData,
     if (!EnsureDirectories(cleanInstallDir, outError)) {
         return false;
     }
+    CleanupStaleTempFilesInDir(cleanInstallDir);
+    CleanupStaleTempFilesInDir(JoinPath(cleanInstallDir, L"bin"));
 
     mz_zip_archive zip{};
     if (!mz_zip_reader_init_mem(&zip, pkgData, pkgSize, 0)) {
@@ -1318,10 +1509,10 @@ bool ExtractPackageToDir(const uint8_t* pkgData,
             return false;
         }
 
-        bool ok = WriteAllBytes(destPath,
-                                reinterpret_cast<const uint8_t*>(heapBuf),
-                                uncompSize,
-                                outError);
+        bool ok = ReplaceFileWithBytes(destPath,
+                                       reinterpret_cast<const uint8_t*>(heapBuf),
+                                       uncompSize,
+                                       outError);
         mz_free(heapBuf);
         if (!ok) {
             closeZip();
