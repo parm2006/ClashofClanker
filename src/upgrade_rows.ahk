@@ -12,6 +12,9 @@ OpenUpgradeDrawer(kind) {
     if !RunADBTapAt(x, y, 200) || !SafeFlowWait(800)
         throw Error("Could not open the " kind " upgrade drawer.")
     if kind == "lab" {
+        framePath := CaptureADBFrame(true)
+        if !FileExist(framePath) || !IsBuildingDrawerOpen(FramePixels(framePath))
+            throw Error("Upgrade drawer did not open before selecting the Laboratory tab.")
         ; Laboratory is the second of the four tabs along the drawer bottom.
         tabX := viewport.x + viewport.width - viewport.height * .478 * .625
         tabY := viewport.y + viewport.height * 0.94

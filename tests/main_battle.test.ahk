@@ -97,7 +97,47 @@ try {
     blankBuf := MakeTreatBuffer(tw, th, "blank_dark", false)
     Assert(BattleScreen(blankBuf, tw, th, 16).TreatState() == "", "Dark frame without outer wooden table must not trigger TreatState")
 
-    FileAppend("PASS: main deployment, shifted spells, timers, rewards, speed, star bonus claim, treat/continue states and results.`n", "*")
+    ; 1280x800 Habumi 16:10 BattleScreen.OneX() / BuilderFindNow() / BuilderMatchmaking() checks
+    bw := 1280, bh := 800
+    btnW := Round(bh * 0.09), btnH := Round(bh * 0.075)
+    btnCx := Round(bw - bh * 0.085), btnCy := Round(bh * 0.54)
+    oneXBuf := MakeSpeedButtonBuffer(bw, bh, btnCx, btnCy, btnW, btnH, "1x")
+    foundOneX := BattleScreen(oneXBuf, bw, bh, 16).OneX()
+    Assert(IsObject(foundOneX) && Abs(foundOneX.x - btnCx) <= 2 && Abs(foundOneX.y - btnCy) <= 2,
+        "Must detect 1x speed button at Habumi 16:10 offset and return its center")
+    fourXBuf := MakeSpeedButtonBuffer(bw, bh, btnCx, btnCy, btnW, btnH, "4x")
+    Assert(!BattleScreen(fourXBuf, bw, bh, 16).OneX(),
+        "Must reject 4x speed button with wide left crossbar")
+    plainGreenBuf := MakeSpeedButtonBuffer(bw, bh, btnCx, btnCy, btnW, btnH, "plain")
+    Assert(!BattleScreen(plainGreenBuf, bw, bh, 16).OneX(),
+        "Must reject plain green patch without white/black glyph")
+    wideGreenBuf := MakeSpeedButtonBuffer(bw, bh, btnCx, btnCy, Round(bh * 0.33), btnH, "1x")
+    Assert(!BattleScreen(wideGreenBuf, bw, bh, 16).OneX(),
+        "Must reject wide green button such as Find Now!")
+
+    findNowBuf := MakeBuilderModalBuffer(bw, bh, "find_now")
+    findNowBtn := BattleScreen(findNowBuf, bw, bh, 16).BuilderFindNow()
+    Assert(IsObject(findNowBtn) && findNowBtn.x == Round(bw / 2 + bh * 0.414) && findNowBtn.y == Round(bh * 0.650),
+        "Must detect Builder Base Find Now! button on Start Attack modal")
+    bbHomeBuf := MakeBuilderModalBuffer(bw, bh, "bb_home")
+    Assert(!BattleScreen(bbHomeBuf, bw, bh, 16).BuilderFindNow(),
+        "Must not detect Find Now! on Builder Base home")
+    mainHomeBuf := MakeBuilderModalBuffer(bw, bh, "main_home")
+    Assert(!BattleScreen(mainHomeBuf, bw, bh, 16).BuilderFindNow(),
+        "Must not detect Find Now! on Main Village home")
+
+    mmBuf := MakeBuilderModalBuffer(bw, bh, "matchmaking")
+    Assert(BattleScreen(mmBuf, bw, bh, 16).BuilderMatchmaking(),
+        "Must detect Builder Base matchmaking Cancel button")
+    Assert(!BattleScreen(bbHomeBuf, bw, bh, 16).BuilderMatchmaking(),
+        "Must not detect matchmaking on Builder Base home")
+    Assert(!BattleScreen(findNowBuf, bw, bh, 16).BuilderMatchmaking(),
+        "Must not detect matchmaking on Start Attack modal")
+    resultsBuf := MakeBuilderModalBuffer(bw, bh, "results")
+    Assert(!BattleScreen(resultsBuf, bw, bh, 16).BuilderMatchmaking(),
+        "Must not detect matchmaking on results screen")
+
+    FileAppend("PASS: main deployment, shifted spells, timers, rewards, speed, star bonus claim, treat/continue states, results, 1x/4x scan and BB modal detectors.`n", "*")
     ExitApp 0
 } catch as testError {
     FileAppend("FAIL: " testError.Message " at " testError.Line "`n", "*")
@@ -150,6 +190,65 @@ MakeTreatBuffer(w, h, kind, withMainVillageHud := false) {
                 SetRawRGBA(buf, w, h, w - h * inset, h * (0.216 + dy), 80, 200, 70)
             }
         }
+    }
+    return buf
+}
+
+FillRawRect(buf, w, h, x1, y1, x2, y2, r, g, b) {
+    Loop Max(0, y2 - y1 + 1) {
+        y := y1 + A_Index - 1
+        Loop Max(0, x2 - x1 + 1)
+            SetRawRGBA(buf, w, h, x1 + A_Index - 1, y, r, g, b)
+    }
+}
+
+MakeSpeedButtonBuffer(w, h, cx, cy, btnW, btnH, mode) {
+    buf := Buffer(16 + w * h * 4, 0)
+    x1 := Round(cx - btnW / 2), y1 := Round(cy - btnH / 2)
+    x2 := x1 + btnW - 1, y2 := y1 + btnH - 1
+    FillRawRect(buf, w, h, x1, y1, x2, y2, 139, 212, 58)
+    if (mode == "plain")
+        return buf
+    ; Dark outline around glyph band + crisp white strokes for 1x vs 4x.
+    FillRawRect(buf, w, h, Round(x1 + btnW * 0.34), Round(y1 + btnH * 0.28), Round(x1 + btnW * 0.48), Round(y1 + btnH * 0.72), 20, 20, 20)
+    FillRawRect(buf, w, h, Round(x1 + btnW * 0.37), Round(y1 + btnH * 0.30), Round(x1 + btnW * 0.44), Round(y1 + btnH * 0.68), 255, 255, 255)
+    ; Draw 'x' on the right half
+    FillRawRect(buf, w, h, Round(x1 + btnW * 0.58), Round(y1 + btnH * 0.38), Round(x1 + btnW * 0.74), Round(y1 + btnH * 0.64), 255, 255, 255)
+    if (mode == "4x") {
+        ; Wide horizontal crossbar extending into leftZone (< 0.29 * btnW)
+        FillRawRect(buf, w, h, Round(x1 + btnW * 0.16), Round(y1 + btnH * 0.42), Round(x1 + btnW * 0.44), Round(y1 + btnH * 0.54), 255, 255, 255)
+    }
+    return buf
+}
+
+MakeBuilderModalBuffer(w, h, kind) {
+    buf := Buffer(16 + w * h * 4, 0)
+    if (kind == "find_now") {
+        for pt in [[w/2 + h*0.28, h*0.61], [w/2 + h*0.54, h*0.61], [w/2 + h*0.28, h*0.69], [w/2 + h*0.54, h*0.69]]
+            SetRawRGBA(buf, w, h, pt[1], pt[2], 139, 212, 58)
+    } else if (kind == "bb_home" || kind == "main_home") {
+        SetRawRGBA(buf, w, h, h * 0.033, h * 0.922, 230, 180, 50)
+        SetRawRGBA(buf, w, h, h * 0.16, h * 0.922, 230, 180, 50)
+        for inset in [0.030, 0.037, 0.044] {
+            for dy in [-0.006, 0, 0.006] {
+                if (kind == "bb_home")
+                    SetRawRGBA(buf, w, h, w - h * inset, h * (0.160 + dy), 80, 200, 70)
+                else {
+                    SetRawRGBA(buf, w, h, w - h * inset, h * (0.160 + dy), 70, 50, 90)
+                    SetRawRGBA(buf, w, h, w - h * inset, h * (0.216 + dy), 80, 200, 70)
+                }
+            }
+        }
+    } else if (kind == "matchmaking") {
+        SetRawRGBA(buf, w, h, w/2 - h*0.05, h*0.86, 210, 45, 45)
+        SetRawRGBA(buf, w, h, w/2 + h*0.05, h*0.86, 210, 45, 45)
+    } else if (kind == "results") {
+        SetRawRGBA(buf, w, h, w/2 - h*0.09, h*0.875, 139, 212, 58)
+        SetRawRGBA(buf, w, h, w/2 + h*0.09, h*0.875, 139, 212, 58)
+        SetRawRGBA(buf, w, h, w/2, h*0.94, 15, 15, 15)
+        ; Also add red at matchmaking coordinates to confirm Results() blocks BuilderMatchmaking()
+        SetRawRGBA(buf, w, h, w/2 - h*0.05, h*0.86, 210, 45, 45)
+        SetRawRGBA(buf, w, h, w/2 + h*0.05, h*0.86, 210, 45, 45)
     }
     return buf
 }

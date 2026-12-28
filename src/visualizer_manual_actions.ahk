@@ -27,7 +27,7 @@ ManualVisualizerGroups() {
             ["reload_scan", "Find Reload button", "read"], ["home_check", "Detect home screen", "read"],
             ["timer", "Read auto-stop timer", "read"]]},
         {name: "Navigation", help: "Live inputs. Put the game on the matching screen first; each button runs once.", items: [
-            ["clear", "Clear above Shop", "input"], ["reset", "Reset zoom + position", "input"],
+            ["clear", "Clear under Shop", "input"], ["reset", "Reset zoom + position", "input"],
             ["pinch", "Zoom out only", "input"], ["pan", "Pan toward top-left once", "input"],
             ["attack", "Tap Battle / Attack", "input"], ["find_match", "Tap Find a Match", "input"],
             ["attack_start", "Tap green Attack!", "input"], ["next", "Tap Next base", "input"],

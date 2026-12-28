@@ -17,7 +17,7 @@ $sharedBehavior = @(
     'GetBuilderCount', 'IsLabBusy', 'GetBuilderCropRegion', 'GetLabCropRegion',
     'ReadBuilderAvailabilityFromADBFrame', 'ReadLabAvailabilityFromADBFrame',
     'FindFlowSuggestedUpgrade', 'ReadResourceThresholdsFromADBFrame', 'IsDarkElixirBarFilled', 'ReadLootValueFromADBFrame', 'ReadLootFromADBFrame',
-    'FindTemplateUpgradeButton', 'DeployTroopLine', 'DeploySinglePoint',
+    'FindTemplateUpgradeButton', 'DeployTroopLine', 'DeploySinglePoint', 'DeployBBTroops', 'ZoomOutBB',
     'ConfiguredTroopCounts', 'RunADBInteractionCommand', 'DeployShiftedSpellLine', 'SelectBattleSlot', 'SendKey', 'CloseDrawer', 'FlowClearTap', 'FlowClearTapFallback', 'DetectVillageFromADBFrame',
     'LiveADBFlowPrimitives', 'LiveBuilderBasePrimitives', 'AnalyzeLiveBuilderBaseThreeStars', 'StartBotLoop', 'RunBuilderBaseLoop'
 )
@@ -27,13 +27,20 @@ foreach ($name in $sharedBehavior) {
     }
 }
 $clear = Get-RuntimeBlock $main 'FlowClearTap'
-if (!$clear.Contains('viewport.height * .045') -or !$clear.Contains('viewport.height * .67') -or !$clear.Contains('IsBuildingDrawerOpen') -or
-    $clear.Contains('WarLogo') -or ([regex]::Matches($clear, 'RunADBTapAt\(')).Count -ne 2) {
-    throw 'FlowClearTap must tap the far-left side margin twice and close any open builder drawer.'
+if (!$clear.Contains('viewport.height * .65') -or !$clear.Contains('viewport.width - viewport.height * .05') -or !$clear.Contains('IsBuildingDrawerOpen') -or
+    $clear.Contains('WarLogo') -or $clear.Contains('viewport.height * .045') -or $clear.Contains('viewport.height * .67') -or
+    ([regex]::Matches($clear, 'RunADBTapAt\(')).Count -ne 2) {
+    throw 'FlowClearTap must tap under Shop twice, avoid the left-side War icon, and close any open builder drawer.'
 }
 $clearFallback = Get-RuntimeBlock $main 'FlowClearTapFallback'
-if (!$clearFallback.Contains('viewport.height * .41') -or !$clearFallback.Contains('IsBuildingDrawerOpen')) {
-    throw 'FlowClearTapFallback must close any open drawer and tap safely above Shop.'
+if (!$clearFallback.Contains('viewport.height * .65') -or !$clearFallback.Contains('viewport.height * .61') -or
+    $clearFallback.Contains('viewport.height * .41') -or $clearFallback.Contains('viewport.height * .045') -or
+    $clearFallback.Contains('viewport.height * .67') -or !$clearFallback.Contains('IsBuildingDrawerOpen')) {
+    throw 'FlowClearTapFallback must close any open drawer and tap safely under Shop without hitting the left-side War icon.'
+}
+$livePrimitives = Get-RuntimeBlock $main 'LiveADBFlowPrimitives'
+if ($livePrimitives -notmatch '(?s)case "begin_battle":.*?BattleScreen\.Capture\(\).*?village == "main" \|\| village == "builder".*?aborting deployment') {
+    throw 'LiveADBFlowPrimitives must abort begin_battle if still on the Main or Builder home village.'
 }
 $support = Get-Content -Raw (Join-Path $PSScriptRoot '..\src\ADBcocbotrefactor_support.ahk')
 $manual = Get-Content -Raw (Join-Path $PSScriptRoot '..\src\visualizer_manual_actions.ahk')

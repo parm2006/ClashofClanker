@@ -85,7 +85,7 @@ class MainBattleMonitor {
             this.Ended := true
             return "results"
         }
-        if !this.Ended && this.SpeedDue(A_TickCount) && (button := screen.OneX()) {
+        if !this.Ended && this.SpeedDue(A_TickCount) && screen.InBattle() && (button := screen.OneX()) {
             this.LastSpeedTap := A_TickCount
             if RunADBDirectTapAt(button.x, button.y)
                 LogMessage("Battle speed: tapped 1x after two minutes.")
@@ -199,6 +199,32 @@ class BattleScreen extends FramePixels {
         return false
     }
 
+    BuilderFindNow() {
+        ; Centered "Start Attack" modal in Builder Base: green "Find Now!" button.
+        if this.InBattle() || this.Village() != "battle"
+            return false
+        h := this.h
+        if this.Color(this.w / 2 + h * 0.28, h * 0.61, "green")
+            && this.Color(this.w / 2 + h * 0.54, h * 0.61, "green")
+            && this.Color(this.w / 2 + h * 0.28, h * 0.69, "green")
+            && this.Color(this.w / 2 + h * 0.54, h * 0.69, "green")
+            return {x: Round(this.w / 2 + h * 0.414), y: Round(h * 0.650)}
+        return false
+    }
+
+    BuilderMatchmaking() {
+        ; Red "Cancel" button centered near bottom during Builder Base matchmaking.
+        if this.Village() != "battle" || this.BuilderFindNow() || this.Results()
+            return false
+        h := this.h
+        for y in [0.83, 0.86, 0.89] {
+            if this.Color(this.w / 2 - h * 0.05, h * y, "red")
+                && this.Color(this.w / 2 + h * 0.05, h * y, "red")
+                return true
+        }
+        return false
+    }
+
     OneX() {
         ; Locate the lime button and the narrow white 1 with dark outline.
         ; A 4 has a wide white crossbar extending left of the vertical stem.
@@ -215,6 +241,139 @@ class BattleScreen extends FramePixels {
                     && !this.Color(x - h*0.021, y - h*0.002, "white")
                     return {x: x, y: y}
             }
+        }
+        ; Resolution-independent bounding-box scan on the right battle margin.
+        scanLeft := Max(0, Round(this.w - h * 0.22))
+        scanRight := Max(scanLeft, Round(this.w - h * 0.015))
+        scanTop := Round(h * 0.34)
+        scanBottom := Round(h * 0.76)
+        step := Max(2, Round(h * 0.006))
+        maxSpan := Max(1, Round(h * 0.18))
+        maxHeight := Max(1, Round(h * 0.13))
+        minSize := Max(1, Round(h * 0.045))
+        visited := []
+        gy := scanTop
+        while gy <= scanBottom {
+            gx := scanLeft
+            while gx <= scanRight {
+                if !this.Color(gx, gy, "green") {
+                    gx += step
+                    continue
+                }
+                seen := false
+                for box in visited {
+                    if gx >= box.x1 && gx <= box.x2 && gy >= box.y1 && gy <= box.y2 {
+                        seen := true
+                        break
+                    }
+                }
+                if seen {
+                    gx += step
+                    continue
+                }
+                x1 := gx
+                leftLimit := Max(0, gx - maxSpan)
+                while x1 > leftLimit && this.Color(x1 - 1, gy, "green")
+                    x1--
+                x2 := gx
+                rightLimit := Min(this.w - 1, gx + maxSpan)
+                while x2 < rightLimit && this.Color(x2 + 1, gy, "green")
+                    x2++
+                bw := x2 - x1 + 1
+                if bw < minSize || bw > Round(h * 0.17) {
+                    gx += step
+                    continue
+                }
+                midX := Round((x1 + x2) / 2)
+                leftIn := Round(x1 + bw * 0.18)
+                rightIn := Round(x2 - bw * 0.18)
+                y1 := gy
+                topLimit := Max(0, gy - maxHeight)
+                while y1 > topLimit
+                    && (this.Color(midX, y1 - 1, "green")
+                        || (this.Color(leftIn, y1 - 1, "green") && this.Color(rightIn, y1 - 1, "green")))
+                    y1--
+                y2 := y1
+                scanY := y1 + minSize
+                botLimit := Min(this.h - 1, y1 + maxHeight)
+                misses := 0
+                while scanY <= botLimit {
+                    barHits := 0
+                    Loop 5 {
+                        bx := Round(x1 + bw * (0.20 + (A_Index - 1) * 0.15))
+                        if this.Color(bx, scanY, "green")
+                            barHits++
+                    }
+                    if barHits >= 4 {
+                        y2 := scanY
+                        misses := 0
+                    } else if y2 > y1 && barHits < 2 {
+                        misses++
+                        if misses >= 2
+                            break
+                    }
+                    scanY++
+                }
+                visited.Push({x1: x1, y1: y1, x2: x2, y2: y2})
+                bh := y2 - y1 + 1
+                if bh < minSize || bh > maxHeight {
+                    gx += step
+                    continue
+                }
+                ratio := bw / bh
+                if ratio < 0.70 || ratio > 2.25 {
+                    gx += step
+                    continue
+                }
+                topBarHits := 0
+                topCheckY := Round(y1 + bh * 0.12)
+                Loop 5 {
+                    bx := Round(x1 + bw * (0.20 + (A_Index - 1) * 0.15))
+                    if this.Color(bx, topCheckY, "green")
+                        topBarHits++
+                }
+                edgeCheckY := Round((y1 + y2) / 2)
+                edgesGreen := this.Color(x1 + bw * 0.08, edgeCheckY, "green")
+                    && this.Color(x2 - bw * 0.08, edgeCheckY, "green")
+                if topBarHits < 4 || !edgesGreen {
+                    gx += step
+                    continue
+                }
+                tyStart := Round(y1 + bh * 0.22)
+                tyEnd := Round(y2 - bh * 0.22)
+                txStart := Round(x1 + bw * 0.10)
+                txEnd := Round(x2 - bw * 0.10)
+                tyStep := Max(1, Round(bh / 20))
+                txStep := Max(1, Round(bw / 26))
+                whiteCount := 0, blackCount := 0
+                leftZoneWhite := 0, stemZoneWhite := 0, rightZoneWhite := 0
+                ty := tyStart
+                while ty <= tyEnd {
+                    tx := txStart
+                    while tx <= txEnd {
+                        if this.Color(tx, ty, "white") {
+                            whiteCount++
+                            if tx < x1 + bw * 0.29
+                                leftZoneWhite++
+                            else if tx <= x1 + bw * 0.52
+                                stemZoneWhite++
+                            else if tx <= x1 + bw * 0.88
+                                rightZoneWhite++
+                        } else if this.Color(tx, ty, "black") {
+                            blackCount++
+                        }
+                        tx += txStep
+                    }
+                    ty += tyStep
+                }
+                cy := (y1 + y2) / 2
+                leftMarginGreen := this.Color(x1 + bw * 0.20, cy, "green") || this.Color(x1 + bw * 0.22, cy, "green")
+                if whiteCount >= 6 && blackCount >= 4 && stemZoneWhite >= 2
+                    && rightZoneWhite >= 2 && leftZoneWhite <= 1 && leftMarginGreen
+                    return {x: Round((x1 + x2) / 2), y: Round((y1 + y2) / 2)}
+                gx += step
+            }
+            gy += step
         }
         return false
     }

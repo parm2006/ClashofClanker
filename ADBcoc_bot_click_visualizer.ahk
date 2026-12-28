@@ -2592,6 +2592,7 @@ CancelCalibration() {
 StartBBCalibration() {
     global IsCalibrating, IsBBCalibrating, BBCalibStep, TargetWindowTitle
     global ADBViewportLeft, ADBViewportTop, ADBViewportRight, ADBViewportBottom
+    global ADBViewportClientWidth, ADBViewportClientHeight
     if IsCalibrating {
         MsgBox("Finish or cancel main calibration first.", "Calibration Error", "Iconx")
         return
@@ -2609,6 +2610,13 @@ StartBBCalibration() {
     viewportState := ValidateADBViewportRuntime()
     if !viewportState.Ok {
         MsgBox(viewportState.Message, "Builder Base Calibration Error", "Iconx")
+        return
+    }
+    WinGetClientPos ,, &curW, &curH, targetHwnd
+    if (ADBViewportClientWidth > 0 && ADBViewportClientHeight > 0
+        && (curW != ADBViewportClientWidth || curH != ADBViewportClientHeight)) {
+        MsgBox(Format("Window client size ({}x{}) differs from Main Calibration ({}x{}). Resize the window to match or re-run Main Calibration first.",
+            curW, curH, ADBViewportClientWidth, ADBViewportClientHeight), "Builder Base Calibration Error", "Iconx")
         return
     }
     try {
@@ -3585,6 +3593,10 @@ class LiveADBFlowPrimitives {
             case "read_loot_from_frame":
                 return ReadLootFromADBFrame(this.RequireFramePath(args[1], "base"))
             case "begin_battle":
+                screen := BattleScreen.Capture()
+                village := screen.Village()
+                if (village == "main" || village == "builder")
+                    throw Error("Battle did not start (still on " village " village); aborting deployment.")
                 this.TroopCounts := ConfiguredTroopCounts()
                 this.Battle := MainBattleMonitor()
                 return true
@@ -3863,12 +3875,12 @@ class LiveADBFlowPrimitives {
 
     TapFindMatch() {
         global FindMatchBtnX, FindMatchBtnY
-        return RunADBTapAt(FindMatchBtnX, FindMatchBtnY, 400)
+        return RunADBTapAt(FindMatchBtnX, FindMatchBtnY, 700)
     }
 
     TapAttackStart() {
         global AttackStartBtnX, AttackStartBtnY
-        return RunADBTapAt(AttackStartBtnX, AttackStartBtnY, 500)
+        return RunADBTapAt(AttackStartBtnX, AttackStartBtnY, 700)
     }
 
     TapNextMatch() {
@@ -4420,12 +4432,18 @@ ClearingClick() {
 }
 
 FlowClearTap() {
-    ; Tap the empty far-left ocean/side margin twice (below Clan Chat, above
-    ; Battle, well away from top-left Profile and right-side Shop/drawer),
-    ; then close the right-side builder drawer if its red X is visible.
+    ; Close any open right-side builder drawer first so tapping under Shop
+    ; cannot hit an upgrade row, then tap the open gap under Shop twice
+    ; (Shop spans ~0.45h-0.56h; clear gap spans ~0.58h-0.76h), and close
+    ; the drawer again if dismissing a modal revealed it.
+    try {
+        framePath := CaptureADBFrame(true)
+        if FileExist(framePath) && IsBuildingDrawerOpen(FramePixels(framePath))
+            CloseDrawer()
+    }
     viewport := GetADBClientViewportRect()
-    clearX := viewport.x + viewport.height * .045
-    clearY := viewport.y + viewport.height * .67
+    clearX := viewport.x + viewport.width - viewport.height * .05
+    clearY := viewport.y + viewport.height * .65
     ok := RunADBTapAt(clearX, clearY, 80)
     if ok && SafeFlowWait(220)
         ok := RunADBTapAt(clearX, clearY, 80)
@@ -4441,19 +4459,18 @@ FlowClearTap() {
 
 FlowClearTapFallback() {
     ; Fallback clear when village detection still fails: close any open
-    ; drawer, tap the far-left side margin once more, then tap the right side
-    ; sufficiently above Shop (below Builder's Apprentice at 0.38h, well above
-    ; Shop at 0.445h so tap randomization cannot hit Shop).
+    ; drawer, then tap two distinct points in the empty gap under Shop
+    ; (Shop spans ~0.45h-0.56h; clear gap spans ~0.58h-0.74h; avoids left-side War icon).
     try {
         framePath := CaptureADBFrame(true)
         if FileExist(framePath) && IsBuildingDrawerOpen(FramePixels(framePath))
             CloseDrawer()
     }
     viewport := GetADBClientViewportRect()
-    ok := RunADBTapAt(viewport.x + viewport.height * .045, viewport.y + viewport.height * .67, 80)
+    clearX := viewport.x + viewport.width - viewport.height * .05
+    ok := RunADBTapAt(clearX, viewport.y + viewport.height * .65, 80)
     if ok && SafeFlowWait(220)
-        ok := RunADBTapAt(viewport.x + viewport.width - viewport.height * .05,
-            viewport.y + viewport.height * .41, 80)
+        ok := RunADBTapAt(clearX, viewport.y + viewport.height * .61, 80)
     return ok
 }
 
@@ -4651,17 +4668,26 @@ IsAtBuilderBase() {
     return DetectVillageFromADBFrame(CaptureADBFrame(true)) == "builder"
 }
 DeployBBTroops(side, phase) {
-    global DeployDelta, BBClickCount
-    keys := ["q", "1", "2", "3", "4", "5", "6", "7", "8"]
+    global DeployDelta, BBClickCount, IsBBRunning, ADBProvider, GPGDE_PROVIDER
+    keys := (ADBProvider == GPGDE_PROVIDER)
+        ? ["q", "1", "2", "3", "4", "5", "6", "7", "8"]
+        : ["1", "2", "3", "4", "5", "6", "7", "8", "9"]
     numKeys := keys.Length
     LogMessage(Format("Starting Phase {} troop deployment ({} slots)...", phase, numKeys))
     for keyIndex, key in keys {
+        BotRunGuard.Check()
+        if !IsBBRunning
+            return
         LogMessage(Format("Phase {} Troop Slot {}/{} (Key: '{}')", phase, keyIndex, numKeys, key))
         SendKey(key)
-        SafeSleep(175)
+        if !SafeSleep(175)
+            return
         slotT := (keyIndex - 1) * 0.1
         clickCount := BBClickCount
         Loop clickCount {
+            BotRunGuard.Check()
+            if !IsBBRunning
+                return
             t := slotT
             if (clickCount > 1) {
                 spread := 0.15 / (clickCount - 1)
@@ -4673,7 +4699,8 @@ DeployBBTroops(side, phase) {
             viewport := GetADBClientViewportRect()
             ry := Min(ry, Round(viewport.y + viewport.height * 0.83))
             RandomADBClick(rx, ry, DeployDelta)
-            SafeSleep(100)
+            if !SafeSleep(100)
+                return
         }
     }
     LogMessage(Format("Phase {} troop deployment complete.", phase))
@@ -4681,6 +4708,8 @@ DeployBBTroops(side, phase) {
 class LiveBuilderBasePrimitives {
     __New() {
         this.DeploymentPhase := 0
+        this.FirstDropTick := 0
+        this.LastSpeedTap := 0
     }
 
     Do(name, args*) {
@@ -4697,12 +4726,124 @@ class LiveBuilderBasePrimitives {
                 global IsBBRunning
                 return IsBBRunning
             case "tap_builder_attack":
-                global BBAttackBtnX, BBAttackBtnY
+                global IsBBRunning
                 this.DeploymentPhase := 0
-                return RunADBTapAt(BBAttackBtnX, BBAttackBtnY, 300)
+                this.FirstDropTick := 0
+                this.LastSpeedTap := 0
+                viewport := GetADBClientViewportRect()
+                battleX := viewport.x + viewport.height * 0.098
+                battleY := viewport.y + viewport.height * 0.912
+                framePath := CaptureADBFrame(true)
+                if FileExist(framePath) {
+                    screen := BattleScreen(framePath)
+                    if screen.BuilderFindNow() {
+                        LogMessage("Builder Base: Start Attack dialog already open.")
+                        return true
+                    }
+                    if screen.Village() != "builder" {
+                        LogMessage("Builder Base: dismissing stray screen before tapping Battle.")
+                        FlowClearTap()
+                        if !SafeSleep(400)
+                            return false
+                    }
+                }
+                Loop 2 {
+                    BotRunGuard.Check()
+                    if !IsBBRunning
+                        return false
+                    LogMessage("Builder Base: tapping Battle button (attempt " A_Index "/2).")
+                    if !RunADBTapAt(battleX, battleY, 300)
+                        continue
+                    Loop 5 {
+                        if !SafeSleep(500)
+                            return false
+                        BotRunGuard.Check()
+                        if !IsBBRunning
+                            return false
+                        pollFrame := CaptureADBFrame(true)
+                        if FileExist(pollFrame) && BattleScreen(pollFrame).BuilderFindNow() {
+                            LogMessage("Builder Base: Start Attack modal opened.")
+                            return true
+                        }
+                    }
+                }
+                throw Error("Builder Base Start Attack modal did not open.")
             case "tap_builder_find_match":
-                global BBFindMatchBtnX, BBFindMatchBtnY
-                return RunADBTapAt(BBFindMatchBtnX, BBFindMatchBtnY, 500)
+                global IsBBRunning
+                findBtn := false
+                framePath := ""
+                Loop 3 {
+                    BotRunGuard.Check()
+                    if !IsBBRunning
+                        return false
+                    framePath := CaptureADBFrame(true)
+                    if FileExist(framePath) {
+                        findBtn := BattleScreen(framePath).BuilderFindNow()
+                        if findBtn
+                            break
+                    }
+                    if A_Index < 3 && !SafeSleep(400)
+                        return false
+                }
+                if findBtn {
+                    LogMessage("Builder Base: tapping Find Now!")
+                    RunADBDirectTapAt(findBtn.x, findBtn.y, 200)
+                } else {
+                    if FileExist(framePath) && BattleScreen(framePath).Village() == "builder"
+                        throw Error("Builder Base Start Attack modal closed before Find Now.")
+                    viewport := GetADBClientViewportRect()
+                    LogMessage("Builder Base: tapping Find Now! fallback point.")
+                    RunADBTapAt(
+                        viewport.x + viewport.width / 2 + viewport.height * 0.414,
+                        viewport.y + viewport.height * 0.650,
+                        300
+                    )
+                }
+                modalClosed := false
+                retriedTap := false
+                Loop 5 {
+                    if !SafeSleep(500)
+                        return false
+                    BotRunGuard.Check()
+                    if !IsBBRunning
+                        return false
+                    pollFrame := CaptureADBFrame(true)
+                    if !FileExist(pollFrame)
+                        continue
+                    pollScreen := BattleScreen(pollFrame)
+                    if !pollScreen.BuilderFindNow() {
+                        if pollScreen.Village() == "builder"
+                            throw Error("Builder Base returned to home after tapping Find Now.")
+                        modalClosed := true
+                        break
+                    }
+                    if !retriedTap && A_Index >= 2 {
+                        retriedTap := true
+                        retryBtn := pollScreen.BuilderFindNow()
+                        if retryBtn {
+                            LogMessage("Builder Base: Start Attack still open; retrying Find Now!")
+                            RunADBDirectTapAt(retryBtn.x, retryBtn.y, 200)
+                        }
+                    }
+                }
+                if !modalClosed
+                    throw Error("Builder Base Start Attack modal did not close after Find Now.")
+                Loop 30 {
+                    BotRunGuard.Check()
+                    if !IsBBRunning
+                        return false
+                    mmFrame := CaptureADBFrame(true)
+                    if FileExist(mmFrame) {
+                        mmScreen := BattleScreen(mmFrame)
+                        if mmScreen.Village() == "builder"
+                            throw Error("Builder Base returned to home before battle started.")
+                        if !mmScreen.BuilderMatchmaking()
+                            break
+                    }
+                    if !SafeSleep(1000)
+                        return false
+                }
+                return true
             case "wait":
                 return SafeSleep(args[1])
             case "prepare_builder_viewport":
@@ -4719,6 +4860,8 @@ class LiveBuilderBasePrimitives {
                 if (sideIndex < 1 || sideIndex > BBSides.Length)
                     throw Error("Builder Base deployment side is invalid.")
                 this.DeploymentPhase := this.DeploymentPhase == 1 ? 2 : 1
+                this.FirstDropTick := A_TickCount
+                this.LastSpeedTap := 0
                 DeployBBTroops(
                     BBSides[sideIndex],
                     this.DeploymentPhase
@@ -4727,10 +4870,16 @@ class LiveBuilderBasePrimitives {
             case "capture_builder_frame":
                 return CaptureLiveBuilderBaseFrame(args[1])
             case "check_builder_speed":
+                now := A_TickCount
+                if (!this.FirstDropTick || now - this.FirstDropTick < 120000)
+                    return true
+                if (this.LastSpeedTap && now - this.LastSpeedTap < 3000)
+                    return true
                 screen := BattleScreen(args[1].path)
-                if button := screen.OneX() {
-                    LogMessage("Builder Base: 1x visible, switching to 4x.")
-                    RunADBDirectTapAt(button.x, button.y)
+                if (button := screen.OneX()) {
+                    this.LastSpeedTap := now
+                    if RunADBDirectTapAt(button.x, button.y)
+                        LogMessage("Builder Base: tapped 1x -> 4x after two minutes.")
                 }
                 return true
             case "analyze_builder_three_stars":
@@ -4898,7 +5047,7 @@ ZoomOutBB() {
     viewport := GetADBClientViewportRect()
     LogMessage("Viewport: Zooming all the way out for Builder Base...")
     RunADBPinchAt(viewport.x + viewport.width // 2, viewport.y + viewport.height // 2, 300)
-    RandomizedDelay(300)
+    SafeFlowWait(300)
 }
 ShowToolTip(message) {
     ToolTip message

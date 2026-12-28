@@ -603,7 +603,7 @@ class ADBMainFlowSections {
             return false
         }
         this.Primitives.Do("wait", 1500)
-        this._Log("Builder upgrade: clearing the selection above Shop.")
+        this._Log("Builder upgrade: clearing the selection under Shop.")
         this.Primitives.Do("clear_upgrade_selection")
         this._Log("Builder upgrade attempt complete.")
         return builders.free
@@ -702,7 +702,7 @@ class ADBMainFlowSections {
             return false
         }
         this.Primitives.Do("wait", 1500)
-        this._Log("Lab upgrade: clearing the selection above Shop.")
+        this._Log("Lab upgrade: clearing the selection under Shop.")
         this.Primitives.Do("clear_upgrade_selection")
         this._Log("Lab upgrade attempt complete.")
         return true
@@ -1142,7 +1142,7 @@ class ADBRefactorFlowController {
         operations.Do("reset_main_viewport")
         village := operations.Do("detect_village")
         if (village != "main" && village != "builder") {
-            operations.Do("log", "Startup: village not detected yet; running fallback clear tap above Shop.")
+            operations.Do("log", "Startup: village not detected yet; running fallback clear tap under Shop.")
             operations.Do("clear_tap_fallback")
             operations.Do("wait", 1500)
             village := operations.Do("detect_village")
@@ -1178,7 +1178,7 @@ class ADBRefactorFlowController {
         operations.Do("reset_main_viewport")
         village := operations.Do("detect_village")
         if (village != "main") {
-            operations.Do("log", "Home stage: Main Village not detected yet; running fallback clear tap above Shop.")
+            operations.Do("log", "Home stage: Main Village not detected yet; running fallback clear tap under Shop.")
             operations.Do("clear_tap_fallback")
             operations.Do("wait", 1500)
             village := operations.Do("detect_village")
