@@ -436,6 +436,14 @@ class BattleScreen extends FramePixels {
             || this.Color(x, h*0.795, "green")
     }
 
+    _IsTreatWood(x, y) {
+        if this.Color(x, y, "wood")
+            return true
+        c := this.Pixel(x, y)
+        r := c >> 16, g := (c >> 8) & 255, b := c & 255
+        return r >= 55 && r > g * 1.12 && g >= b && r > b + 24
+    }
+
     TreatOuterRoom() {
         w := this.w, h := this.h
         if (w <= 0 || h <= 0)
@@ -445,29 +453,29 @@ class BattleScreen extends FramePixels {
             y := h * yr
             for xr in [0.06, 0.14, 0.22] {
                 c := this.Pixel(w * xr, y)
-                if Max(c >> 16, (c >> 8) & 255, c & 255) < 110
+                if Max(c >> 16, (c >> 8) & 255, c & 255) < 150
                     tl++
             }
             for xr in [0.78, 0.86, 0.94] {
                 c := this.Pixel(w * xr, y)
-                if Max(c >> 16, (c >> 8) & 255, c & 255) < 110
+                if Max(c >> 16, (c >> 8) & 255, c & 255) < 150
                     tr++
             }
         }
         if (tl < 5 || tr < 5)
             return false
-        for yr in [0.58, 0.66, 0.74, 0.82] {
+        for yr in [0.58, 0.66, 0.74, 0.82, 0.90] {
             y := h * yr
             for xr in [0.08, 0.14, 0.20, 0.26] {
-                if this.Color(w * xr, y, "wood")
+                if this._IsTreatWood(w * xr, y)
                     bl++
             }
             for xr in [0.74, 0.80, 0.86, 0.92] {
-                if this.Color(w * xr, y, "wood")
+                if this._IsTreatWood(w * xr, y)
                     br++
             }
         }
-        return bl >= 10 && br >= 10
+        return bl >= 9 && br >= 9
     }
 
     TreatState() {

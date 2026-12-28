@@ -4068,6 +4068,7 @@ ClearLiveTreatBoxIfPresent(stageLabel := "", waitForPopupMs := 0) {
         if !IsObject(screen)
             return clearedAny
         prefoundClaim := false
+        claimFrame := ""
         treatState := screen.TreatState()
         if (treatState == "" && !screen.InBattle() && screen.Village() == "battle"
             && !screen.Results() && screen.HasCenteredGreenButton()) {
@@ -4078,6 +4079,28 @@ ClearLiveTreatBoxIfPresent(stageLabel := "", waitForPopupMs := 0) {
                     treatState := "star_bonus"
             } catch {
                 ; Ignore OCR probe failure on ambiguous screens.
+            }
+        }
+        if (treatState == "" && !screen.InBattle() && screen.Village() == "battle" && !screen.Results()) {
+            try {
+                if (claimFrame == "" || !FileExist(claimFrame))
+                    claimFrame := CaptureADBFrame(true)
+                if FileExist(claimFrame) {
+                    ocrText := OCR.FromFile(claimFrame, {lang: "en-US"}).Text
+                    if !RegExMatch(ocrText, "i)\b(loading|downloading content|reload|reconnect|connection lost|try again|attack|battle|shop|surrender|end battle)\b") {
+                        if RegExMatch(ocrText, "i)\bclaim\b") {
+                            prefoundClaim := FindStarBonusClaimPointInFrame(claimFrame, false)
+                            if IsObject(prefoundClaim)
+                                treatState := "star_bonus"
+                        } else if RegExMatch(ocrText, "i)\bcontinue\b") {
+                            treatState := "continue"
+                        } else if RegExMatch(ocrText, "i)\b(tap\s+to|chest|treasure|treat|magic\s+snack|common|rare|epic|legendary|collect\s+rewards)\b") {
+                            treatState := "treat"
+                        }
+                    }
+                }
+            } catch {
+                ; Ignore OCR fallback failure on ambiguous screens.
             }
         }
         if (treatState == "") {

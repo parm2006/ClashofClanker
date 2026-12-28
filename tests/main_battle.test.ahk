@@ -96,6 +96,16 @@ try {
     Assert(BattleScreen(homeBuf, tw, th, 16).TreatState() == "", "Must never false-trigger TreatState on Main Village")
     blankBuf := MakeTreatBuffer(tw, th, "blank_dark", false)
     Assert(BattleScreen(blankBuf, tw, th, 16).TreatState() == "", "Dark frame without outer wooden table must not trigger TreatState")
+    glowBuf := Buffer(16 + tw * th * 4, 0)
+    for yr in [0.08, 0.16, 0.24] {
+        for xr in [0.06, 0.14, 0.22, 0.78, 0.86, 0.94]
+            SetRawRGBA(glowBuf, tw, th, tw * xr, th * yr, 135, 115, 100)
+    }
+    for yr in [0.66, 0.74, 0.82, 0.90] {
+        for xr in [0.08, 0.14, 0.20, 0.26, 0.74, 0.80, 0.86, 0.92]
+            SetRawRGBA(glowBuf, tw, th, tw * xr, th * yr, 95, 72, 52)
+    }
+    Assert(BattleScreen(glowBuf, tw, th, 16).TreatState() == "treat", "Must detect glowing Habumi 16:10 treat room with shadowed wood")
 
     ; 1280x800 Habumi 16:10 BattleScreen.OneX() / BuilderFindNow() / BuilderMatchmaking() checks
     bw := 1280, bh := 800

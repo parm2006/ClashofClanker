@@ -33,6 +33,12 @@ try {
     flow := StartupFrames()
     if ClashStartup.Ready(BattleScreen(""), "") || !ClashStartup.Ready(BattleScreen(""), "Reload Game")
         throw Error("Blank screens must wait and reconnect dialogs must be handled")
+    if !ClashStartup.Ready(BattleScreen(""), "Tap to open Common Chest")
+        || !ClashStartup.Ready(BattleScreen(""), "Continue")
+        || !ClashStartup.Ready(BattleScreen(""), "Claim")
+        throw Error("Treat, chest, continue, and claim screens must pass startup readiness")
+    if ClashStartup.Ready(BattleScreen(""), "Loading... Tap to continue")
+        throw Error("Loading guard must still block startup readiness")
     if !ClashStartup.Wait(flow) || flow.count != 2 || ADBDisplayWidth != 1920 || ADBDisplayHeight != 1080
         throw Error("A resumed activity still showing loading tips is not ready")
     foreground := false

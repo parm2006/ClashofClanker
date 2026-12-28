@@ -4,7 +4,7 @@ class ClashStartup {
     static RecognizedText(text) {
         if RegExMatch(text, "i)\b(loading|downloading content)\b")
             return false
-        return !!RegExMatch(text, "i)\b(attack|shop|battle|return home|surrender|buildings|ongoing upgrades|reconnect|reload game|connection lost|try again|collect rewards|star bonus)\b")
+        return !!RegExMatch(text, "i)\b(attack|shop|battle|return home|surrender|buildings|ongoing upgrades|reconnect|reload game|connection lost|try again|collect rewards|star bonus|claim|continue|tap to|chest|treasure|treat|magic snack|common|rare|epic|legendary|okay)\b")
     }
 
     static Ready(screen, path) {

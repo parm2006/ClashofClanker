@@ -18,7 +18,7 @@ $sharedBehavior = @(
     'ReadBuilderAvailabilityFromADBFrame', 'ReadLabAvailabilityFromADBFrame',
     'FindFlowSuggestedUpgrade', 'ReadResourceThresholdsFromADBFrame', 'IsDarkElixirBarFilled', 'ReadLootValueFromADBFrame', 'ReadLootFromADBFrame',
     'FindTemplateUpgradeButton', 'DeployTroopLine', 'DeploySinglePoint', 'DeployBBTroops', 'ZoomOutBB',
-    'ConfiguredTroopCounts', 'RunADBInteractionCommand', 'DeployShiftedSpellLine', 'SelectBattleSlot', 'SendKey', 'CloseDrawer', 'FlowClearTap', 'FlowClearTapFallback', 'DetectVillageFromADBFrame',
+    'ConfiguredTroopCounts', 'RunADBInteractionCommand', 'DeployShiftedSpellLine', 'SelectBattleSlot', 'SendKey', 'CloseDrawer', 'FlowClearTap', 'FlowClearTapFallback', 'ClearLiveTreatBoxIfPresent', 'DetectVillageFromADBFrame',
     'LiveADBFlowPrimitives', 'LiveBuilderBasePrimitives', 'AnalyzeLiveBuilderBaseThreeStars', 'StartBotLoop', 'RunBuilderBaseLoop'
 )
 foreach ($name in $sharedBehavior) {
