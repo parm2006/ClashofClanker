@@ -14,21 +14,24 @@ try {
     sections.ReturnMainHome()
     Assert(trace.HomeTaps == 1, "Only tap Return Home on results")
 
-    trace.States := ["results", "treat", "treat", "treat", "treat", "treat", "treat", "continue", "home"]
+    trace.States := ["results", "treat", "home"]
     sections.ReturnMainHome()
-    Assert(trace.HomeTaps == 9, "Results, six box taps, then Continue until home appears")
-    trace.States := ["treat", "home"]
+    Assert(trace.HomeTaps == 10 && trace.States.Length == 0, "Results plus 8 unconditional treat taps without polling mid-burst")
+    trace.States := ["treat", "waiting", "home"]
     sections.ReturnMainHome()
-    Assert(trace.HomeTaps == 10, "Stop immediately when home appears")
-    trace.States := ["results", "star_bonus", "treat", "treat", "treat", "treat", "treat", "continue", "home"]
+    Assert(trace.HomeTaps == 18, "Fire all 8 unconditional treat taps even when backdrop changes to waiting afterward")
+    trace.States := ["results", "star_bonus", "treat", "home"]
     sections.ReturnMainHome()
-    Assert(trace.ClaimTaps == 1 && trace.HomeTaps == 17, "Tap Star Bonus Claim before 5 treat taps and Continue")
-    trace.States := ["results", "star_bonus", "treat", "treat", "continue", "treat", "treat", "continue", "home"]
+    Assert(trace.ClaimTaps == 1 && trace.HomeTaps == 27, "Tap Star Bonus Claim before 8 unconditional treat taps")
+    trace.States := ["results", "star_bonus", "treat", "treat", "continue", "home"]
     sections.ReturnMainHome()
-    Assert(trace.ClaimTaps == 2 && trace.HomeTaps == 24, "Keep tapping Return Home across multiple consecutive treat boxes and Continues")
+    Assert(trace.ClaimTaps == 2 && trace.HomeTaps == 45, "Support consecutive 8-tap treat bursts and standalone Continue")
     trace.States := ["star_bonus", "star_bonus", "treat", "continue", "home"]
     sections.ReturnMainHome()
-    Assert(trace.ClaimTaps == 4 && trace.ClaimForceOCRFlags.Length == 4 && !trace.ClaimForceOCRFlags[3] && trace.ClaimForceOCRFlags[4] && trace.HomeTaps == 26, "Second Star Bonus Claim attempt must force fresh OCR")
+    Assert(trace.ClaimTaps == 4 && trace.ClaimForceOCRFlags.Length == 4 && !trace.ClaimForceOCRFlags[3] && trace.ClaimForceOCRFlags[4] && trace.HomeTaps == 54, "Second Star Bonus Claim attempt must force fresh OCR")
+    trace.States := ["treat", "treat", "treat", "treat", "home"]
+    sections.ReturnMainHome()
+    Assert(trace.HomeTaps == 78, "Cap consecutive unconditional 8-tap treat bursts at 3")
     middle := MainDeploymentMidpoint({startX: 800, startY: 125, endX: 120, endY: 500})
     Assert(middle.x == 460 && middle.y == 312.5, "Heroes and siege share the line center")
     ConfigureADBClientMapping(0, 0, 960, 540, 1920, 1080)

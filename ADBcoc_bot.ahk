@@ -4056,7 +4056,8 @@ ClearLiveTreatBoxIfPresent(stageLabel := "", waitForPopupMs := 0) {
     justTappedTreat := false
     settlePolls := 0
     claimAttempts := 0
-    treatTapCount := 0
+    treatBurstCount := 0
+    continueTapCount := 0
     watchDeadline := waitForPopupMs > 0 ? A_TickCount + waitForPopupMs : 0
     Loop 40 {
         if BotRunGuard.Cancelled || BotRunGuard.ReloadRequested || !(IsRunning || IsBBRunning || IsStarting)
@@ -4148,16 +4149,33 @@ ClearLiveTreatBoxIfPresent(stageLabel := "", waitForPopupMs := 0) {
             continue
         }
         justClaimed := false
-        if (treatTapCount >= 25)
+        if (treatState == "continue") {
+            if (continueTapCount >= 4)
+                return clearedAny
+            continueTapCount += 1
+            justTappedTreat := true
+            settlePolls := 0
+            LogMessage("Treat room detected (" stageLabel ", continue): tapping Return Home (" continueTapCount ").")
+            BotRunGuard.Check()
+            RunADBTapAt(ReturnHomeClickX, ReturnHomeClickY, 200)
+            if !SafeSleep(800)
+                return clearedAny
+            continue
+        }
+        if (treatBurstCount >= 3)
             return clearedAny
-        treatTapCount += 1
+        treatBurstCount += 1
         justTappedTreat := true
         settlePolls := 0
-        LogMessage("Treat room detected (" stageLabel ", " treatState "): tapping Return Home (" treatTapCount ").")
-        BotRunGuard.Check()
-        RunADBTapAt(ReturnHomeClickX, ReturnHomeClickY, 200)
-        if !SafeSleep(treatState == "continue" ? 800 : 550)
-            return clearedAny
+        Loop 8 {
+            if BotRunGuard.Cancelled || BotRunGuard.ReloadRequested || !(IsRunning || IsBBRunning || IsStarting)
+                return clearedAny
+            BotRunGuard.Check()
+            LogMessage("Treat room detected (" stageLabel ", " treatState "): unconditional tap " A_Index "/8 (burst " treatBurstCount ").")
+            RunADBTapAt(ReturnHomeClickX, ReturnHomeClickY, 200)
+            if !SafeSleep(A_Index < 8 ? 550 : 800)
+                return clearedAny
+        }
     }
     return clearedAny
 }
