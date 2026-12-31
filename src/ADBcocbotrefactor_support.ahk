@@ -830,7 +830,7 @@ class ADBMainFlowSections {
 
     ReturnMainHome() {
         ; Poll actual battle UI. Blind double taps here used to hit live slots.
-        treatTaps := 0, starBonusTaps := 0
+        treatBursts := 0, continueTaps := 0, starBonusTaps := 0
         deadline := A_TickCount + 240000
         while A_TickCount < deadline {
             battleState := this.Primitives.Do("poll_battle")
@@ -848,19 +848,33 @@ class ADBMainFlowSections {
                 }
                 continue
             }
-            ; Re-read after every tap and keep tapping Return Home while the outer treat room remains.
-            if (battleState == "treat" || battleState == "continue") && treatTaps < 25 {
-                treatTaps++
-                this._Log(battleState == "continue"
-                    ? "Treat box: Continue (tap " treatTaps ")."
-                    : "Treat box: tap " treatTaps ".")
-            } else if battleState != "results" {
+            ; Once a treat box is detected, fire 8 unconditional taps so opening and
+            ; claiming/continuing finishes even if the room backdrop changes mid-burst.
+            if battleState == "treat" && treatBursts < 3 {
+                treatBursts++
+                Loop 8 {
+                    this._Log("Treat box: tap " A_Index "/8.")
+                    if !this.Primitives.Do("tap_return_home")
+                        throw Error("Return Home or treat tap failed. Check the ADB connection and calibration.")
+                    this.Primitives.Do("wait", A_Index < 8 ? 550 : 800)
+                }
+                continue
+            }
+            if battleState == "continue" && continueTaps < 4 {
+                continueTaps++
+                this._Log("Treat box: Continue (" continueTaps ").")
+                if !this.Primitives.Do("tap_return_home")
+                    throw Error("Return Home or treat tap failed. Check the ADB connection and calibration.")
+                this.Primitives.Do("wait", 800)
+                continue
+            }
+            if battleState != "results" {
                 this.Primitives.Do("wait", 650)
                 continue
             }
             if !this.Primitives.Do("tap_return_home")
                 throw Error("Return Home or treat tap failed. Check the ADB connection and calibration.")
-            this.Primitives.Do("wait", battleState == "results" ? 1500 : (battleState == "continue" ? 800 : 550))
+            this.Primitives.Do("wait", 1500)
         }
         if this._RecoverReturnHomeAfterRetryLimit()
             return true
